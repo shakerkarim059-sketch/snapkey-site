@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import crypto from "crypto";
+import {photoPreviewPath} from "../../../lib/photo-preview.mjs";
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL,
@@ -84,10 +85,11 @@ export async function POST(request) {
     if (photo.file_path) {
       const { error: storageError } = await supabase.storage
         .from("photos")
-        .remove([photo.file_path]);
+        .remove([...new Set([photo.file_path,photoPreviewPath(photo.event_id,photo.id)].filter(Boolean))]);
 
       if (storageError) {
-        console.error("Fehler beim Löschen aus Storage:", storageError);
+        console.error("Fehler beim Löschen aus Storage");
+        return NextResponse.json({error:"Dateilöschung nicht bestätigt. Bitte erneut versuchen."},{status:500});
       }
     }
 
