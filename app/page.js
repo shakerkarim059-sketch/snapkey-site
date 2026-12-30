@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import {siteImage} from "../lib/site-images.mjs";
 import { EVENT_FEE_CENTS, SNAPKEY_TYPES, euro } from "../lib/snapkey-pricing.mjs";
 import { useState, useEffect, useRef } from "react";
 
@@ -1413,7 +1414,9 @@ export default function HomePage() {
             <div className={`hero-visual ${heroInView ? "visible" : ""}`}>
               <div className="hero-image-wrapper">
                 <img
-                  src="/hero-snapkey.jpg"
+                  {...siteImage("/hero-snapkey.jpg")}
+                  sizes="(max-width: 700px) 94vw, 55vw"
+                  fetchPriority="high" loading="eager" decoding="async"
                   alt="Snapkey bei einer Hochzeit"
                   onClick={() => openImage("/hero-snapkey.jpg", "Snapkey bei einer Hochzeit")}
                 />
@@ -1421,8 +1424,8 @@ export default function HomePage() {
 
               <div className="hero-float hero-float-1">
                 <div className="hero-float-icon">📸</div>
-                <div className="hero-float-text">247 Fotos</div>
-                <div className="hero-float-sub">von 86 Gästen</div>
+                <div className="hero-float-text">Alle Fotos</div>
+                <div className="hero-float-sub">in einem Album</div>
               </div>
 
               <div className="hero-float hero-float-2">
@@ -1501,7 +1504,9 @@ export default function HomePage() {
             <div className="showcase">
               <div className="showcase-image">
                 <img
-                  src="/snapkey-products.jpg"
+                  {...siteImage("/snapkey-products.jpg")}
+                  sizes="(max-width: 700px) 94vw, 50vw"
+                  loading="lazy" decoding="async"
                   alt="Snapkey Produkte"
                   onClick={() => openImage("/snapkey-products.jpg", "Snapkey Produkte")}
                 />
@@ -1558,7 +1563,8 @@ Snapkey sammelt die Fotos und Videos aller Beteiligten automatisch in einem geme
                 >
                   <div className="product-image">
                     <img
-                      src={product.image}
+                      {...siteImage(product.image)}
+                      sizes="(max-width: 700px) 90vw, 32vw" loading="lazy" decoding="async"
                       alt={product.title}
                       onClick={() => openImage(product.image, product.title)}
                     />
