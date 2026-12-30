@@ -153,7 +153,6 @@ const [cartOpen, setCartOpen] = useState(false);
   const [snapkeyCountry, setSnapkeyCountry] = useState("Deutschland");
   const [snapkeyOrderNote, setSnapkeyOrderNote] = useState("");
   const [submittingSnapkeyOrder, setSubmittingSnapkeyOrder] = useState(false);
-  const [snapkeyOrderFormLoaded, setSnapkeyOrderFormLoaded] = useState(false);
 
   const fileInputRef = useRef(null);
   const cameraInputRef = useRef(null);
@@ -171,87 +170,23 @@ const [cartOpen, setCartOpen] = useState(false);
     fetchEventBySlug();
   }, [slug]);
 
+  // The delivery form must not leave names, contact details, addresses or
+  // custom design notes in persistent browser storage. Clear the legacy form
+  // cache and keep new entries only in component state until order submission.
   useEffect(() => {
-  if (!eventData?.id || typeof window === "undefined") return;
-
-  try {
-    const raw = window.localStorage.getItem(LOCAL_SNAPKEY_ORDER_FORM_KEY);
-    const storedMap = raw ? JSON.parse(raw) : {};
-    const saved = storedMap[String(eventData.id)];
-
-    if (!saved) return;
-
-    setSnapkeyCustomerName(saved.snapkeyCustomerName || "");
-    setSnapkeyCustomerEmail(saved.snapkeyCustomerEmail || "");
-    setSnapkeyCustomerPhone(saved.snapkeyCustomerPhone || "");
-    setSnapkeyStreet(saved.snapkeyStreet || "");
-    setSnapkeyPostalCode(saved.snapkeyPostalCode || "");
-    setSnapkeyCity(saved.snapkeyCity || "");
-    setSnapkeyCountry(saved.snapkeyCountry || "Deutschland");
-    setSnapkeyOrderNote(saved.snapkeyOrderNote || "");
-    setSelectedKeyType(saved.selectedKeyType || "standard");
-    setSelectedQuantity(saved.selectedQuantity || 25);
-    setCustomQuantity(saved.customQuantity || "");
-    setSelectedDesign(saved.selectedDesign || "modern");
-    setCustomDesignNote(saved.customDesignNote || "");
-    setWantsDesignConsulting(Boolean(saved.wantsDesignConsulting));
- } catch (error) {
-  console.error("Snapkey-Bestelldaten konnten nicht geladen werden:", error);
-}
-
-setSnapkeyOrderFormLoaded(true);
-}, [eventData?.id]);
-
-useEffect(() => {
-  if (!eventData?.id || typeof window === "undefined") return;
-  if (!snapkeyOrderFormLoaded) return;
-
-  try {
-    const raw = window.localStorage.getItem(LOCAL_SNAPKEY_ORDER_FORM_KEY);
-    const storedMap = raw ? JSON.parse(raw) : {};
-
-    storedMap[String(eventData.id)] = {
-      snapkeyCustomerName,
-      snapkeyCustomerEmail,
-      snapkeyCustomerPhone,
-      snapkeyStreet,
-      snapkeyPostalCode,
-      snapkeyCity,
-      snapkeyCountry,
-      snapkeyOrderNote,
-      selectedKeyType,
-      selectedQuantity,
-      customQuantity,
-      selectedDesign,
-      customDesignNote,
-      wantsDesignConsulting,
-    };
-
-    window.localStorage.setItem(
-      LOCAL_SNAPKEY_ORDER_FORM_KEY,
-      JSON.stringify(storedMap)
-    );
-  } catch (error) {
-    console.error("Snapkey-Bestelldaten konnten nicht gespeichert werden:", error);
-  }
-}, [
-  eventData?.id,
-  snapkeyCustomerName,
-  snapkeyCustomerEmail,
-  snapkeyCustomerPhone,
-  snapkeyStreet,
-  snapkeyPostalCode,
-  snapkeyCity,
-  snapkeyCountry,
-  snapkeyOrderNote,
-  selectedKeyType,
-  selectedQuantity,
-  customQuantity,
-  selectedDesign,
-  customDesignNote,
-  wantsDesignConsulting,
-  snapkeyOrderFormLoaded,
-]);
+    if (typeof window !== "undefined") {
+      try { window.localStorage.removeItem(LOCAL_SNAPKEY_ORDER_FORM_KEY); } catch {}
+    }
+    setSnapkeyCustomerName("");
+    setSnapkeyCustomerEmail("");
+    setSnapkeyCustomerPhone("");
+    setSnapkeyStreet("");
+    setSnapkeyPostalCode("");
+    setSnapkeyCity("");
+    setSnapkeyCountry("Deutschland");
+    setSnapkeyOrderNote("");
+    setCustomDesignNote("");
+  }, [slug]);
 
 useEffect(() => {
   if (!eventData?.id || typeof window === "undefined") return;
@@ -2253,7 +2188,7 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
 function EventStyles() {
   return (
     <style jsx global>{`
-      @import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap");
+
 
       :root {
         --bg: #faf8f5;
