@@ -22,8 +22,8 @@ export default function CreateEventPage() {
 
     if (!title.trim()) return alert("Bitte Eventnamen eingeben");
     if (!creatorEmail.trim()) return alert("Bitte E-Mail eingeben");
-    if (!password.trim()) return alert("Bitte Zugangscode für Gäste eingeben");
-    if (!adminPassword.trim()) return alert("Bitte Admin-Code eingeben");
+    if (password.trim().length<4) return alert("Gäste-Code muss mindestens 4 Zeichen haben.");
+    if (adminPassword.trim().length<8 || adminPassword.trim()===password.trim()) return alert("Admin-Code: mindestens 8 Zeichen und anders als der Gäste-Code.");
 
     setCreating(true);
 
@@ -52,6 +52,7 @@ export default function CreateEventPage() {
       return;
     }
 
+    if(result.emailAccepted===false)alert("Dein Album wurde erstellt. Die Bestätigungsmail konnte nicht sicher versendet werden. Bitte bewahre deine Zugangscodes auf; die Einrichtung kann trotzdem weitergehen.");
     router.push(`/event/${result.event.slug}?setup=true`);
   }
 
@@ -600,8 +601,9 @@ export default function CreateEventPage() {
               <div className="notice">
                 <div className="notice-title">Eventseite einmalig 29 €</div>
                 <div className="notice-text">
-                  Fotos & Videos werden standardmäßig 1 Monat gespeichert.
-                  Eine Verlängerung ist optional für 4,99 € pro Monat möglich und monatlich kündbar.
+                  30 Tage Speicherzeit ab Eventdatum (bei mehrtägigen Events ab Eventende) oder späterer bezahlter Freischaltung sind inklusive.
+                  Weitere 30 Tage kosten optional 4,99 €. Kein Abo und keine automatische Abbuchung.
+                  Die Originaldateien können als ZIP gesichert werden.
                 </div>
               </div>
 

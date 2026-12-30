@@ -1,5 +1,9 @@
+import { commerceEnabled } from "../../../lib/release-controls.mjs";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import {sealAlbumCode,normalizeCode,codesEqual,escapeHtml} from "../../../lib/album-codes.mjs";
+import {consumeRateLimit} from "../../../lib/rate-limit.mjs";
+import {randomUUID} from "node:crypto";
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL,
@@ -20,6 +24,7 @@ function generateSlug(text) {
 }
 
 export async function POST(request) {
+  if (!commerceEnabled()) return NextResponse.json({error:"Bestellungen sind vorübergehend nicht verfügbar."}, {status:503});
   try {
     const body = await request.json();
 
@@ -34,35 +39,39 @@ export async function POST(request) {
       adminPassword,
     } = body || {};
 
-    if (!title?.trim()) {
+    if (typeof title!=="string"||!title.trim()||title.length>160) {
       return NextResponse.json(
         { error: "Bitte Titel eingeben." },
         { status: 400 }
       );
     }
 
-    if (!creatorEmail?.trim()) {
+    if (typeof creatorEmail!=="string"||creatorEmail.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(creatorEmail.trim())) {
       return NextResponse.json(
         { error: "Bitte E-Mail eingeben." },
         { status: 400 }
       );
     }
 
-    if (!password?.trim()) {
+    if (normalizeCode(password).length<4||normalizeCode(password).length>128) {
       return NextResponse.json(
-        { error: "Bitte Zugangspasswort eingeben." },
+        { error: "Gäste-Code muss mindestens 4 Zeichen haben." },
         { status: 400 }
       );
     }
 
-    if (!adminPassword?.trim()) {
+    if (normalizeCode(adminPassword).length<8||normalizeCode(adminPassword).length>128||codesEqual(password,adminPassword)) {
       return NextResponse.json(
-        { error: "Bitte Admin Passwort eingeben." },
+        { error: "Admin-Code muss mindestens 8 Zeichen haben und sich vom Gäste-Code unterscheiden." },
         { status: 400 }
       );
     }
 
-    const slug = `${generateSlug(title)}-${Date.now()}`;
+    if(!await consumeRateLimit(supabase,request,"create-ip","all",5,3600) ||
+       !await consumeRateLimit(supabase,request,"create-email",creatorEmail.trim().toLowerCase(),3,3600,{shared:true})){
+      return NextResponse.json({error:"Zu viele Album-Anfragen. Bitte später erneut versuchen."},{status:429,headers:{"Retry-After":"3600"}});
+    }
+    const slug = `${generateSlug(title).slice(0,120)}-${randomUUID()}`;
 
     const { data, error } = await supabase
       .from("events")
@@ -73,36 +82,39 @@ export async function POST(request) {
           category: category || null,
           start_date: date || null,
           description: description || null,
-          creator_email: creatorEmail,
-          access_password: password,
-          admin_password: adminPassword,
+          creator_email: creatorEmail.trim().toLowerCase(),
+          access_password: sealAlbumCode(password,slug,"guest"),
+          admin_password: sealAlbumCode(adminPassword,slug,"admin"),
           slug,
         },
       ])
-      .select("id, slug, title, creator_email")
+      .select("id, slug, title")
       .single();
 
     if (error) {
-      console.error("Fehler beim Erstellen des Events:", error);
+      console.error("Event creation failed");
       return NextResponse.json(
-        { error: error.message || "Event konnte nicht erstellt werden." },
+        { error: "Event konnte nicht erstellt werden." },
         { status: 500 }
       );
     }
 
-    const eventUrl = `https://getsnapkey.de/event/${data.slug}`;
+    const eventUrl = `${process.env.NEXT_PUBLIC_APP_URL}/event/${encodeURIComponent(data.slug)}`;
 
+    let emailAccepted=false;
     try {
-      await fetch("https://api.resend.com/emails", {
+      if (process.env.SNAPKEY_EMAIL_MODE === "live" && process.env.RESEND_API_KEY) { const result=await fetch("https://api.resend.com/emails", {
         method: "POST",
         headers: {
           Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
           "Content-Type": "application/json",
+          "Idempotency-Key": "snapkey-album-created-"+data.id,
         },
         body: JSON.stringify({
           from: "Snapkey <info@mail.getsnapkey.de>",
-          to: data.creator_email,
-          subject: "Dein Snapkey Album ist startklar 🎉",
+          to: creatorEmail.trim().toLowerCase(),
+          ...(process.env.SNAPKEY_BUSINESS_EMAIL?{reply_to:process.env.SNAPKEY_BUSINESS_EMAIL}:{}),
+          subject: "Dein Snapkey Album wurde erstellt 🎉",
           html: `
             <div style="margin:0;padding:0;background:#faf8f5;font-family:Arial,sans-serif;color:#1a1612;">
               <div style="max-width:620px;margin:0 auto;padding:32px 18px;">
@@ -116,13 +128,12 @@ export async function POST(request) {
                   </div>
 
                   <h1 style="margin:0;font-size:34px;line-height:1.08;letter-spacing:-0.05em;color:#1a1612;">
-                    Dein gemeinsames Album ist startklar.
+                    Dein gemeinsames Album wurde erstellt.
                   </h1>
 
                   <p style="margin:18px 0 0;font-size:16px;line-height:1.7;color:#6b5f54;">
-                    Dein Album wurde erfolgreich erstellt. Du kannst den Link jetzt mit Familie,
-                    Freunden oder Gästen teilen, damit alle Fotos & Videos an einem gemeinsamen Ort
-                    gesammelt werden.
+                    Dein Album wurde erstellt. Nach der Freischaltung kannst du den Link mit Familie,
+                    Freunden oder Gästen teilen und Fotos sammeln.
                   </p>
 
                   <a href="${eventUrl}" style="display:block;text-align:center;background:#1a1612;color:#ffffff;text-decoration:none;font-size:16px;font-weight:800;padding:16px 22px;border-radius:999px;margin:28px 0;">
@@ -148,7 +159,7 @@ export async function POST(request) {
                         Zugangscode für Gäste
                       </div>
                       <div style="margin-top:4px;font-size:16px;font-weight:700;color:#1a1612;">
-                        ${password}
+                        ${escapeHtml(normalizeCode(password))}
                       </div>
                     </div>
 
@@ -157,7 +168,7 @@ export async function POST(request) {
                         Admin-Code
                       </div>
                       <div style="margin-top:4px;font-size:16px;font-weight:700;color:#1a1612;">
-                        ${adminPassword}
+                        ${escapeHtml(normalizeCode(adminPassword))}
                       </div>
                     </div>
                   </div>
@@ -196,8 +207,8 @@ export async function POST(request) {
                       Speicherdauer
                     </div>
                     <div style="font-size:14px;line-height:1.6;color:#6b5f54;">
-                      Fotos und Videos werden standardmäßig für 1 Monat gespeichert.
-                      Wer das Album länger nutzen möchte, kann die Speicherzeit für 4,99 € pro Monat verlängern.
+                      30 Tage Speicherzeit sind ab Eventdatum (bei mehrtägigen Events ab Eventende) oder späterer bezahlter Freischaltung inklusive.
+                      Weitere 30 Tage sind einmalig für 4,99 € buchbar, ohne automatische Verlängerung. Vor Ablauf gibt es eine Erinnerung; als Album-Admin kannst du deine Originaldateien als ZIP sichern.
                     </div>
                   </div>
 
@@ -223,16 +234,20 @@ export async function POST(request) {
           `,
         }),
       });
+      emailAccepted=result.ok;
+      if(!emailAccepted)console.error("Album email provider declined");
+      }
     } catch (mailError) {
-      console.error("Fehler beim Senden der E-Mail:", mailError);
+      console.error("Album email failed");
     }
 
     return NextResponse.json({
       success: true,
       event: data,
+      emailAccepted,
     });
   } catch (error) {
-    console.error("Fehler in create-event API:", error);
+    console.error("Create event API failed");
     return NextResponse.json(
       { error: "Interner Serverfehler." },
       { status: 500 }

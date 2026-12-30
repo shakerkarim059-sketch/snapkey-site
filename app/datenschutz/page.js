@@ -1,6 +1,8 @@
-"use client";
+import {businessProfile} from "../../lib/business-profile.mjs";
+export const dynamic="force-dynamic";
 
 export default function Datenschutz() {
+  const b=businessProfile();
   return (
     <div className="min-h-screen bg-stone-50 px-6 py-12">
       <div className="mx-auto max-w-2xl">
@@ -14,15 +16,7 @@ export default function Datenschutz() {
 
         <h2 className="mt-6 text-xl font-semibold">1. Verantwortlicher</h2>
         <p className="text-zinc-700 leading-7">
-          Karim Shaker
-          <br />
-          Böblingerstraße 12
-          <br />
-          71034 Böblingen
-          <br />
-          Deutschland
-          <br />
-          E-Mail: karim.shaker@outlook.de
+          {b.configured?<>{b.name}<br/>{b.street}<br/>{b.city}<br/>{b.country}<br/>E-Mail: {b.email}</>:"Anbieterangaben sind in dieser Testumgebung nicht hinterlegt."}
         </p>
 
         <h2 className="mt-6 text-xl font-semibold">2. Zugriffsdaten</h2>
@@ -91,10 +85,17 @@ export default function Datenschutz() {
         <p className="text-zinc-700 leading-7">
           Personenbezogene Daten werden nur so lange gespeichert, wie dies für
           die jeweiligen Zwecke erforderlich ist oder gesetzliche
-          Aufbewahrungspflichten bestehen.
+          Aufbewahrungspflichten bestehen. Für Eventalben gilt die gebuchte
+          Speicherzeit (30 Tage inklusive, freiwillig verlängerbar). Nach
+          Ablauf wird der Gästezugang geschlossen. Album-Admins können
+          ihre Originaldateien noch sieben Tage exportieren. Bei einer
+          ausdrücklich dauerhaften Aufbewahrung gelten die dafür vereinbarten
+          Speicherbedingungen.
         </p>
 
-        <h2 className="mt-6 text-xl font-semibold">10. Deine Rechte</h2>
+        <h2 className="mt-6 text-xl font-semibold">10. Widerruf von Verträgen</h2>
+        <p className="text-zinc-700 leading-7">Zur Bearbeitung eines Widerrufs speichern wir Name, Kontakt, Vertragsbezeichnung, Erklärung und Eingangszeit. Die Daten werden zur Vertragsabwicklung und zum Nachweis des Widerrufs verarbeitet; sie werden nicht für Werbung oder öffentlich sichtbar genutzt. Zur Eingangsbestätigung nutzen wir unseren E-Mail-Dienst Resend. Aufbewahrung erfolgt nach den einschlägigen gesetzlichen Pflichten.</p>
+        <h2 className="mt-6 text-xl font-semibold">11. Deine Rechte</h2>
         <p className="text-zinc-700 leading-7">
           Du hast das Recht auf Auskunft über die bei uns gespeicherten
           personenbezogenen Daten sowie auf Berichtigung, Löschung,
@@ -103,11 +104,11 @@ export default function Datenschutz() {
           einer zuständigen Datenschutzaufsichtsbehörde zu beschweren.
         </p>
 
-        <h2 className="mt-6 text-xl font-semibold">11. Kontakt</h2>
+        <h2 className="mt-6 text-xl font-semibold">12. Kontakt</h2>
         <p className="text-zinc-700 leading-7">
           Bei Fragen zum Datenschutz kannst du dich jederzeit an uns wenden:
           <br />
-          karim.shaker@outlook.de
+          {b.email||"Kontakt wird vor Freischaltung hinterlegt."}
         </p>
       </div>
     </div>

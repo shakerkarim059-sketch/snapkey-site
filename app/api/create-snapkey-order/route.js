@@ -1,3 +1,7 @@
+import {DESIGN_BUCKET,MAX_DESIGN_BYTES,inspectDesignReference,designPath} from "../../../lib/design-reference.mjs";
+import {retentionEnabled,albumRetention,mayWriteMedia} from "../../../lib/album-retention.mjs";
+import { commerceEnabled } from "../../../lib/release-controls.mjs";
+import { isGlobalAdmin } from "../../../lib/access-control.mjs";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import crypto from "crypto";
@@ -7,22 +11,7 @@ const supabase = createClient(
   process.env.SUPABASE_SERVICE_ROLE_KEY
 );
 
-const EVENT_BASE_PRICE = 29;
-
-const KEY_TYPES = {
-  basic: {
-    name: "Snapkey Mini",
-    price: 190,
-  },
-  standard: {
-    name: "Snapkey Card",
-    price: 290,
-  },
-  premium: {
-    name: "Snapkey Wood",
-    price: 790,
-  },
-};
+import { SNAPKEY_TYPES as KEY_TYPES, snapkeyPrice } from "../../../lib/snapkey-pricing.mjs";
 
 function verifySession(token) {
   const secret = process.env.SESSION_SECRET;
@@ -49,12 +38,8 @@ function verifySession(token) {
   }
 }
 
-function isGlobalAdmin(request) {
-  const adminSession = request.cookies.get("admin_session")?.value;
-  return adminSession === "authenticated";
-}
-
 export async function POST(request) {
+  if (!commerceEnabled()) return NextResponse.json({error:"Bestellungen sind vorübergehend nicht verfügbar."}, {status:503});
   try {
     const admin = isGlobalAdmin(request);
 
@@ -68,12 +53,21 @@ export async function POST(request) {
       );
     }
 
-    const body = await request.json();
+    let body, reference=null;
+    const multipart=request.headers?.get("content-type")?.startsWith("multipart/form-data");
+    if(multipart){
+      const length=Number(request.headers.get("content-length")||0);
+      if(length>MAX_DESIGN_BYTES+64*1024)return NextResponse.json({error:"Referenzbild maximal 2 MB."},{status:413});
+      const form=await request.formData();
+      body=JSON.parse(String(form.get("order")||"{}"));
+      reference=form.get("reference");
+    }else body=await request.json();
 
     const {
       eventId,
       keyType,
       quantity,
+      expectedTotalCents,
       designVariant,
       customerName,
       customerEmail,
@@ -89,14 +83,18 @@ export async function POST(request) {
       return NextResponse.json({ error: "Event fehlt." }, { status: 400 });
     }
 
-    if (!admin && String(session.eventId) !== String(eventId)) {
+    if (!admin && (session.role !== "admin" || String(session.eventId) !== String(eventId))) {
       return NextResponse.json(
         { error: "Session passt nicht zu diesem Event." },
         { status: 403 }
       );
     }
 
-    if (!keyType || !KEY_TYPES[keyType]) {
+    if(retentionEnabled()){
+      const {data:event,error}=await supabase.from("events").select("setup_completed,retention_exempt,retention_expires_at").eq("id",eventId).maybeSingle();
+      if(error||!event||(event.setup_completed&&!mayWriteMedia(albumRetention(event))))return NextResponse.json({error:"Album nicht für neue Bestellungen verfügbar."},{status:403});
+    }
+    if (!keyType || !Object.hasOwn(KEY_TYPES,keyType)) {
       return NextResponse.json(
         { error: "Ungültiger Snapkey-Typ." },
         { status: 400 }
@@ -105,7 +103,7 @@ export async function POST(request) {
 
     const parsedQuantity = Number(quantity);
 
-    if (!Number.isInteger(parsedQuantity) || parsedQuantity <= 0) {
+    if (!Number.isInteger(parsedQuantity) || parsedQuantity <= 0 || parsedQuantity > 10000) {
       return NextResponse.json(
         { error: "Ungültige Menge." },
         { status: 400 }
@@ -133,14 +131,30 @@ export async function POST(request) {
       );
     }
 
-    const keyConfig = KEY_TYPES[keyType];
-    const unitPrice = keyConfig.price;
-    const totalPrice = EVENT_BASE_PRICE * 100 + unitPrice * parsedQuantity;
+    const quote=snapkeyPrice(keyType,parsedQuantity);
+    if(!quote)return NextResponse.json({error:"Versandpreis ist nicht verfügbar."},{status:503});
+    if(process.env.SNAPKEY_PAYMENT_MODE==="live"&&country?.trim().toLowerCase()!=="deutschland")return NextResponse.json({error:"Lieferung derzeit nur innerhalb Deutschlands."},{status:400});
+    const {unit:unitPrice,total:totalPrice,shipping}=quote;
+    if ((expectedTotalCents !== undefined || process.env.SNAPKEY_PAYMENT_MODE === "live") && expectedTotalCents !== totalPrice) {
+      return NextResponse.json({error:"Bestellpreis stimmt nicht überein. Bitte lade die Seite neu."},{status:409});
+    }
 
+    let referencePath=null,referenceId=null;
+    if(reference){
+      if(typeof designVariant!=="string"||!designVariant.startsWith("Eigenes Design"))return NextResponse.json({error:"Eigenes Design wählen."},{status:400});
+      const inspected=await inspectDesignReference(reference);
+      if(!inspected)return NextResponse.json({error:"Bitte ein gültiges JPG-, PNG- oder WebP-Bild bis 2 MB wählen."},{status:400});
+      referenceId=crypto.randomUUID();
+      referencePath=designPath(eventId,referenceId,inspected.extension);
+      if(!referencePath)return NextResponse.json({error:"Ungültiges Event."},{status:400});
+      const {error}=await supabase.storage.from(DESIGN_BUCKET).upload(referencePath,inspected.bytes,{contentType:inspected.type,upsert:false});
+      if(error)return NextResponse.json({error:"Referenzbild konnte nicht gespeichert werden. Es wurde keine Bestellung ausgelöst."},{status:500});
+    }
     const { data: createdOrder, error: orderError } = await supabase
       .from("snapkey_orders")
       .insert([
         {
+          ...(referencePath?{id:referenceId,design_reference_path:referencePath}:{}),
           event_id: eventId,
           customer_name: customerName.trim(),
           customer_email: customerEmail.trim(),
@@ -155,6 +169,7 @@ export async function POST(request) {
           quantity: parsedQuantity,
           unit_price: unitPrice,
           total_price: totalPrice,
+          ...(shipping>0?{shipping_cents:shipping,delivery_terms:process.env.SNAPKEY_DE_DELIVERY_TERMS||null}:{}),
           payment_status: "pending",
           status: "neu",
           fulfillment_status: "not_started",
@@ -164,6 +179,7 @@ export async function POST(request) {
       .single();
 
     if (orderError) {
+      if(referencePath)await supabase.storage.from(DESIGN_BUCKET).remove([referencePath]);
       console.error("Fehler beim Speichern der Snapkey-Bestellung:", orderError);
       return NextResponse.json(
         {
@@ -176,7 +192,7 @@ export async function POST(request) {
 
     return NextResponse.json({
       success: true,
-      order: createdOrder,
+      order: {id:createdOrder.id,total_price:createdOrder.total_price},
     });
   } catch (error) {
     console.error("Fehler bei create-snapkey-order API:", error);

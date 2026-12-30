@@ -1,22 +1,23 @@
 "use client";
 
 import Link from "next/link";
+import { EVENT_FEE_CENTS, SNAPKEY_TYPES, euro } from "../lib/snapkey-pricing.mjs";
 import { useState, useEffect, useRef } from "react";
 
 const snapkeyTypes = [
   {
-    title: "Snapkey Mini",
+    title: SNAPKEY_TYPES.basic.name,
     label: "Für viele Gäste",
-    price: "ab 1,90 €",
+    price: euro(SNAPKEY_TYPES.basic.price)+" / Stück",
     description:
       "Der leichte Einstieg für große Feiern. Klein, praktisch und perfekt, damit jeder Gast eure Erinnerungen teilen kann.",
     image: "/nfc-chip.jpg",
     points: ["Ideal für viele Gäste", "Tap + QR-Code", "Günstigste Variante"],
   },
   {
-    title: "Snapkey Card",
+    title: SNAPKEY_TYPES.standard.name,
     label: "Am beliebtesten",
-    price: "ab 2,90 €",
+    price: euro(SNAPKEY_TYPES.standard.price)+" / Stück",
     description:
       "Eine elegante Karte im Hochzeitslook. Schlicht, hochwertig und perfekt für den Tisch, die Einladung oder als Gastgeschenk.",
     image: "/pvc-cards.jpg",
@@ -24,9 +25,9 @@ const snapkeyTypes = [
     featured: true,
   },
   {
-    title: "Snapkey Wood",
+    title: SNAPKEY_TYPES.premium.name,
     label: "Als Erinnerung",
-    price: "ab 7,90 €",
+    price: euro(SNAPKEY_TYPES.premium.price)+" / Stück",
     description:
       "Ein natürlicher Holzanhänger, der nach der Feier bleibt. Für Gäste, Familie oder besondere Momente.",
     image: "/wood-keychain.jpg",
@@ -134,7 +135,22 @@ const faqs = [
   {
     question: "Wie lange bleiben die Fotos gespeichert?",
     answer:
-      "Fotos und Videos werden standardmäßig für 1 Monat gespeichert. Wer das Album länger nutzen möchte, kann die Speicherzeit für 4,99 € pro Monat verlängern. Die Verlängerung ist jederzeit monatlich kündbar.",
+      "30 Tage sind inklusive. Die Frist startet am Eventdatum (bei mehrtägigen Events am letzten Tag) oder mit der bezahlten Freischaltung, falls diese später erfolgt.",
+  },
+  {
+    question: "Kann ich mein Album verlängern?",
+    answer:
+      "Ja. Als Gastgeber kannst du jeweils weitere 30 Tage für 4,99 € buchen. Es ist eine einmalige Zahlung, kein Abo und keine automatische Abbuchung. Vor Ablauf wirst du per E-Mail erinnert.",
+  },
+  {
+    question: "Kann ich alle Fotos und Videos herunterladen?",
+    answer:
+      "Ja. Als Album-Admin kannst du die Originaldateien als ZIP herunterladen. Große Alben werden in mehrere handliche ZIP-Teile aufgeteilt, damit auch der Download am Handy möglich ist.",
+  },
+  {
+    question: "Was passiert, wenn das Album abläuft?",
+    answer:
+      "Der Zugang für Gäste endet nach der gebuchten Speicherzeit. Als Gastgeber hast du noch sieben Tage, um alle Originale herunterzuladen oder das Album erneut um 30 Tage zu verlängern. Danach ist der Albumzugriff geschlossen.",
   },
 ];
 
@@ -1599,7 +1615,7 @@ Snapkey sammelt die Fotos und Videos aller Beteiligten automatisch in einem geme
 
             <div className="pricing-info">
               <p>
-                <strong>Eventseite für 29 €</strong> + Snapkeys je nach Auswahl.
+                <strong>Eventseite für {euro(EVENT_FEE_CENTS)}</strong> + Snapkeys je nach Auswahl.
                 Design und Farben lassen sich später anpassen.
               </p>
             </div>
@@ -1679,6 +1695,7 @@ Snapkey sammelt die Fotos und Videos aller Beteiligten automatisch in einem geme
             <div className="footer-links">
               <Link href="/impressum" className="footer-link">Impressum</Link>
               <Link href="/datenschutz" className="footer-link">Datenschutz</Link>
+              <Link href="/widerruf" className="footer-link">Vertrag widerrufen</Link>
             </div>
             <div className="footer-copy">© 2026 snapkey</div>
           </div>

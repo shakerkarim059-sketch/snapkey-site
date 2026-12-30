@@ -1,45 +1,19 @@
+import {retentionEnabled,albumRetention,mayWriteMedia} from "../../../lib/album-retention.mjs";
+import { photoCommerceEnabled } from "../../../lib/release-controls.mjs";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import crypto from "crypto";
-import {
-  getProductPrice,
-  calculateTotalPrice,
-} from "../../../lib/pricing";
+import { getAccess, hasEventAccess } from "../../../lib/access-control.mjs";
+import { getProductPrice, BASE_PRINT_OPTIONS, FRAME_OPTIONS } from "../../../lib/pricing";
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL,
   process.env.SUPABASE_SERVICE_ROLE_KEY
 );
 
-function verifySession(token) {
-  const secret = process.env.SESSION_SECRET;
-  if (!token || !secret) return null;
-
-  const parts = token.split(".");
-  if (parts.length !== 2) return null;
-
-  const [payload, signature] = parts;
-
-  const expectedSignature = crypto
-    .createHmac("sha256", secret)
-    .update(payload)
-    .digest("base64url");
-
-  if (signature !== expectedSignature) return null;
-
-  try {
-    const data = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
-    if (!data?.exp || Date.now() > data.exp) return null;
-    return data;
-  } catch {
-    return null;
-  }
-}
-
 export async function POST(request) {
+  if (!photoCommerceEnabled()) return NextResponse.json({error:"Bestellungen sind vorübergehend nicht verfügbar."}, {status:503});
   try {
-    const token = request.cookies.get("event_session")?.value;
-    const session = verifySession(token);
+    const session = getAccess(request);
 
     if (!session) {
       return NextResponse.json(
@@ -60,9 +34,11 @@ export async function POST(request) {
       city,
       country,
       orderNote,
+      expectedTotalCents,
       photoIds,
       printOption,
       frameOption,
+      items,
     } = body || {};
 
     if (!eventId) {
@@ -90,57 +66,25 @@ export async function POST(request) {
       );
     }
 
-    if (!Array.isArray(photoIds) || photoIds.length === 0) {
-      return NextResponse.json(
-        { error: "Bitte zuerst Bilder auswählen." },
-        { status: 400 }
-      );
+    if (!hasEventAccess(session, eventId)) return NextResponse.json({error:"Session passt nicht zu diesem Event."},{status:403});
+    if(retentionEnabled()){
+      const {data:event,error}=await supabase.from("events").select("setup_completed,retention_exempt,retention_expires_at").eq("id",eventId).maybeSingle();
+      if(error||!event||!mayWriteMedia(albumRetention(event)))return NextResponse.json({error:"Album nicht für neue Bestellungen verfügbar."},{status:403});
     }
-
-    if (!printOption) {
-      return NextResponse.json(
-        { error: "Bitte ein Format auswählen." },
-        { status: 400 }
-      );
+    const requested = Array.isArray(items) ? items : (Array.isArray(photoIds) ? photoIds.map(photoId=>({photoId,printOption,frameOption})) : []);
+    if (!requested.length || requested.length>100) return NextResponse.json({error:"Bitte 1 bis 100 Bilder auswählen."},{status:400});
+    const uniquePhotoIds = requested.map(i=>String(i.photoId));
+    if(new Set(uniquePhotoIds).size!==requested.length) return NextResponse.json({error:"Foto doppelt ausgewählt."},{status:400});
+    const options = new Map();
+    for(const i of requested) {
+      if(!Object.hasOwn(BASE_PRINT_OPTIONS,i.printOption)||!Object.hasOwn(FRAME_OPTIONS,i.frameOption)) return NextResponse.json({error:"Ungültige Produktauswahl."},{status:400});
+      const price=getProductPrice(i.printOption,i.frameOption);
+      if(!Number.isSafeInteger(price)||price<=0) return NextResponse.json({error:"Ungültiger Preis."},{status:400});
+      options.set(String(i.photoId),{printOption:i.printOption,frameOption:i.frameOption,price});
     }
-
-    if (!frameOption) {
-      return NextResponse.json(
-        { error: "Bitte eine Rahmenoption auswählen." },
-        { status: 400 }
-      );
-    }
-
-    if (String(session.eventId) !== String(eventId)) {
-      return NextResponse.json(
-        { error: "Session passt nicht zu diesem Event." },
-        { status: 403 }
-      );
-    }
-
-    const unitPrice = getProductPrice(printOption, frameOption);
-
-    if (unitPrice === null) {
-      return NextResponse.json(
-        { error: "Ungültige Produktauswahl." },
-        { status: 400 }
-      );
-    }
-
-    const uniquePhotoIds = [...new Set(photoIds)];
-
-    const totalPrice = calculateTotalPrice(
-      printOption,
-      frameOption,
-      uniquePhotoIds.length
-    );
-
-    if (totalPrice === null) {
-      return NextResponse.json(
-        { error: "Gesamtpreis konnte nicht berechnet werden." },
-        { status: 400 }
-      );
-    }
+    const totalPrice=[...options.values()].reduce((sum,i)=>sum+i.price,0);
+    if ((expectedTotalCents !== undefined || process.env.SNAPKEY_PAYMENT_MODE === "live") && expectedTotalCents !== totalPrice) return NextResponse.json({error:"Bestellpreis stimmt nicht überein. Bitte lade die Seite neu."},{status:409});
+    const firstOption=[...options.values()][0];
 
     const { data: photoRows, error: photosError } = await supabase
       .from("photos")
@@ -176,8 +120,8 @@ export async function POST(request) {
           city: city.trim(),
           country: country?.trim() || "Deutschland",
           note: orderNote?.trim() || null,
-          print_option: printOption,
-          frame_option: frameOption,
+          print_option: firstOption.printOption,
+          frame_option: firstOption.frameOption,
           item_count: uniquePhotoIds.length,
           total_price: totalPrice,
           payment_status: "pending",
@@ -213,9 +157,9 @@ export async function POST(request) {
         photo_url: null,
         photo_path: photo.file_path,
         photo_caption: photo.caption || photo.file_name || "Foto",
-        print_option: printOption,
-        frame_option: frameOption,
-        unit_price: unitPrice,
+        print_option: options.get(String(photoId)).printOption,
+        frame_option: options.get(String(photoId)).frameOption,
+        unit_price: options.get(String(photoId)).price,
       };
     });
 

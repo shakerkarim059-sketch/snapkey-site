@@ -1,3 +1,5 @@
+import { fulfillmentEnabled } from "../../../lib/release-controls.mjs";
+import { isGlobalAdmin } from "../../../lib/access-control.mjs";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { createGelatoOrder } from "../../../lib/gelato";
@@ -13,7 +15,8 @@ async function runBatch() {
   const { data: orders, error: ordersError } = await supabase
     .from("orders")
     .select("*")
-    .eq("fulfillment_status", "waiting_for_batch");
+    .eq("fulfillment_status", "waiting_for_batch")
+    .eq("payment_status", "paid");
 
   if (ordersError || !orders || orders.length === 0) {
     return {
@@ -72,7 +75,9 @@ async function runBatch() {
   };
 }
 
-export async function POST() {
+export async function POST(request: any) {
+  if (!fulfillmentEnabled()) return NextResponse.json({error:"Bestellungen sind vorübergehend nicht verfügbar."}, {status:503});
+  if (!isGlobalAdmin(request)) return NextResponse.json({error:"Nicht autorisiert"}, {status:401});
   try {
     const result = await runBatch();
     return NextResponse.json(result.body, { status: result.status });
@@ -86,14 +91,5 @@ export async function POST() {
 }
 
 export async function GET() {
-  try {
-    const result = await runBatch();
-    return NextResponse.json(result.body, { status: result.status });
-  } catch (error) {
-    console.error("Batch Fehler:", error);
-    return NextResponse.json(
-      { error: "Batch fehlgeschlagen" },
-      { status: 500 }
-    );
-  }
+  return NextResponse.json({error:"Methode nicht erlaubt"}, {status:405});
 }

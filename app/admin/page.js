@@ -5,6 +5,8 @@ import Link from "next/link";
 
 export default function AdminPage() {
   const [events, setEvents] = useState([]);
+  const [storageSummary, setStorageSummary] = useState(null);
+  const [storageLoading, setStorageLoading] = useState(true);
   const [loading, setLoading] = useState(true);
   const [deletingId, setDeletingId] = useState(null);
   const [searchTerm, setSearchTerm] = useState("");
@@ -19,7 +21,17 @@ export default function AdminPage() {
 
   useEffect(() => {
     fetchEvents();
+    refreshStorage();
   }, []);
+
+  async function refreshStorage() {
+    setStorageLoading(true);
+    try {
+      const response = await fetch("/api/admin-storage", {cache:"no-store"});
+      setStorageSummary(response.ok ? await response.json() : null);
+    } catch {setStorageSummary(null);}
+    finally {setStorageLoading(false);}
+  }
 
   async function fetchEvents() {
     setLoading(true);
@@ -287,8 +299,6 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
         event.slug,
         event.description,
         event.creator_email,
-        event.access_password,
-        event.admin_password,
       ]
         .filter(Boolean)
         .join(" ")
@@ -922,7 +932,7 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
       <section className="admin-shell">
         <header className="admin-header">
           <div>
-            <div className="brand">getsnapkey Admin</div>
+            <div className="brand">getsnapkey Admin</div><a href="/admin/widerrufe" className="ghost-button">Widerrufe prüfen</a><a href="/admin/designs" className="ghost-button">Design-Referenzen</a>
             <h1 className="title">Dein Kontrollzentrum.</h1>
             <p className="subtitle">
               Events, Bestellungen, Fehler und Links an einem Ort. Schnell sehen,
@@ -953,6 +963,27 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
             sub="fehlgeschlagen"
             danger={totals.failed > 0}
           />
+        </section>
+
+        <section className="section" aria-label="Speicher und Alben">
+          <div className="section-head">
+            <div>
+              <h2 className="section-title">Speicher und Alben</h2>
+              <p>Aktueller Dateispeicher dieses Projekts, nicht der Abrechnungswert des Anbieters.</p>
+            </div>
+            <button type="button" className="ghost-button" onClick={refreshStorage} disabled={storageLoading}>Aktualisieren</button>
+          </div>
+          {storageLoading ? <p>Speicher wird geprüft …</p> : !storageSummary ? <p>Speicherübersicht derzeit nicht verfügbar.</p> : <>
+            <p><strong>{(storageSummary.totalBytes/1000000000).toLocaleString("de-DE",{maximumFractionDigits:2})} GB</strong> gespeichert · {storageSummary.photoObjects} Fotodateien</p>
+            {storageSummary.budgetBytes !== null ? <>
+              <progress max={100} value={Math.min(100,storageSummary.usagePercent)} aria-label="Speicherbelegung" style={{width:"100%",height:12}} />
+              <p>{storageSummary.usagePercent.toLocaleString("de-DE")}% des für dieses Projekt eingeplanten Speicherbudgets</p>
+            </> : <p>Speicherbudget noch nicht eingerichtet.</p>}
+            {storageSummary.status==="critical" && <p role="alert">Speicher fast ausgeschöpft. Vor dem nächsten Event Kapazität prüfen.</p>}
+            {storageSummary.status==="warning" && <p role="status">Speicher zu mindestens 70% ausgelastet.</p>}
+            {storageSummary.unknownSizeCount>0 && <p role="alert">Einige Dateigrößen fehlen; die Belegung ist unvollständig.</p>}
+            <p>{storageSummary.cleanupWaiting} Alben zur Löschung berechtigt · {storageSummary.heldAlbums} zur Prüfung zurückgestellt · {storageSummary.purgedAlbums} bereits bereinigt</p>
+          </>}
         </section>
 
         <section className="control-grid">
@@ -1168,14 +1199,8 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
 
                       <div className="code-box">
                         <span>Admin-Code</span>
-                        <strong>{eventItem.admin_password || "—"}</strong>
-                        <button
-                          type="button"
-                          onClick={() => handleCopyText(eventItem.admin_password, "Admin-Code kopiert.")}
-                          className="tiny-button"
-                        >
-                          Kopieren
-                        </button>
+                        <strong>Nicht im Dashboard sichtbar</strong>
+                        <span>Wiederherstellung über die E-Mail des Album-Erstellers.</span>
                       </div>
                     </div>
 

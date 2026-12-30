@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import {openAlbumCode,codesEqual,escapeHtml} from "../../../lib/album-codes.mjs";
+import {consumeRateLimit} from "../../../lib/rate-limit.mjs";
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL,
@@ -10,19 +12,22 @@ export async function POST(request) {
   try {
     const body = await request.json();
 
-    const slug = body?.slug?.trim();
-    const email = body?.email?.trim().toLowerCase();
+    const slug = typeof body?.slug==="string"?body.slug.trim():"";
+    const email = typeof body?.email==="string"?body.email.trim().toLowerCase():"";
 
-    if (!slug || !email) {
+    if (!slug || slug.length>200 || !email || email.length>254) {
       return NextResponse.json(
         { error: "Event und E-Mail sind erforderlich." },
         { status: 400 }
       );
     }
 
+    if(!await consumeRateLimit(supabase,request,"resend-ip","all",5,3600) ||
+       !await consumeRateLimit(supabase,request,"resend-email",slug+":"+email,2,3600,{shared:true}))
+      return NextResponse.json({success:true,message:"Wenn die E-Mail-Adresse zum Album passt, wird der Code erneut angefordert. Bitte prüfe auch deinen Spam-Ordner. Falls keine Mail kommt, versuche es später erneut oder nutze den Support."});
     const { data: event, error } = await supabase
       .from("events")
-      .select("title, slug, creator_email, admin_password")
+      .select("title, slug, creator_email, admin_password, access_password")
       .eq("slug", slug)
       .single();
 
@@ -30,7 +35,7 @@ export async function POST(request) {
       return NextResponse.json({
         success: true,
         message:
-          "Falls diese E-Mail zum Event passt, wurde der Admin-Code erneut versendet.",
+          "Wenn die E-Mail-Adresse zum Album passt, wird der Code erneut angefordert. Bitte prüfe auch deinen Spam-Ordner. Falls keine Mail kommt, versuche es später erneut oder nutze den Support.",
       });
     }
 
@@ -40,13 +45,16 @@ export async function POST(request) {
       return NextResponse.json({
         success: true,
         message:
-          "Falls diese E-Mail zum Event passt, wurde der Admin-Code erneut versendet.",
+          "Wenn die E-Mail-Adresse zum Album passt, wird der Code erneut angefordert. Bitte prüfe auch deinen Spam-Ordner. Falls keine Mail kommt, versuche es später erneut oder nutze den Support.",
       });
     }
 
-    const eventUrl = `https://getsnapkey.de/event/${event.slug}`;
+    const adminCode=openAlbumCode(event.admin_password,event.slug,"admin");
+    const guestCode=openAlbumCode(event.access_password,event.slug,"guest");
+    if(!adminCode||codesEqual(adminCode,guestCode)) return NextResponse.json({success:true,message:"Wenn die E-Mail-Adresse zum Album passt, wird der Code erneut angefordert. Bitte prüfe auch deinen Spam-Ordner. Falls keine Mail kommt, versuche es später erneut oder nutze den Support."});
+    const eventUrl = `${process.env.NEXT_PUBLIC_APP_URL}/event/${encodeURIComponent(event.slug)}`;
 
-    await fetch("https://api.resend.com/emails", {
+    try { if (process.env.SNAPKEY_EMAIL_MODE === "live" && process.env.RESEND_API_KEY) { const result=await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: {
         Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
@@ -55,6 +63,7 @@ export async function POST(request) {
       body: JSON.stringify({
         from: "getsnapkey <info@mail.getsnapkey.de>",
         to: event.creator_email,
+        ...(process.env.SNAPKEY_BUSINESS_EMAIL?{reply_to:process.env.SNAPKEY_BUSINESS_EMAIL}:{}),
         subject: "Dein Admin-Code für dein Snapkey Album",
         html: `
           <div style="margin:0;padding:0;background:#faf8f5;font-family:Arial,sans-serif;color:#1a1612;">
@@ -73,7 +82,7 @@ export async function POST(request) {
                 </h1>
 
                 <p style="margin:18px 0 0;font-size:16px;line-height:1.7;color:#6b5f54;">
-                  Für dein Album <strong style="color:#1a1612;">${event.title}</strong> wurde der Admin-Code erneut angefordert.
+                  Für dein Album <strong style="color:#1a1612;">${escapeHtml(event.title)}</strong> wurde der Admin-Code erneut angefordert.
                 </p>
 
                 <div style="padding:20px;background:#f5efe7;border:1px solid #ebe5dd;border-radius:20px;margin:24px 0;">
@@ -82,7 +91,7 @@ export async function POST(request) {
                   </div>
 
                   <div style="margin-top:6px;font-size:22px;font-weight:800;color:#1a1612;">
-                    ${event.admin_password}
+                    ${escapeHtml(adminCode)}
                   </div>
                 </div>
 
@@ -106,14 +115,16 @@ export async function POST(request) {
         `,
       }),
     });
+      if(!result.ok)console.error("Admin recovery email provider declined");
+    }}catch{console.error("Admin recovery email delivery uncertain");}
 
     return NextResponse.json({
       success: true,
       message:
-        "Falls diese E-Mail zum Event passt, wurde der Admin-Code erneut versendet.",
+        "Wenn die E-Mail-Adresse zum Album passt, wird der Code erneut angefordert. Bitte prüfe auch deinen Spam-Ordner. Falls keine Mail kommt, versuche es später erneut oder nutze den Support.",
     });
   } catch (error) {
-    console.error("Fehler bei resend-admin-code:", error);
+    console.error("Admin code recovery failed");
     return NextResponse.json(
       { error: "Interner Serverfehler." },
       { status: 500 }
