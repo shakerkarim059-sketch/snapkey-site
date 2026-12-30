@@ -974,7 +974,7 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
             <button type="button" className="ghost-button" onClick={refreshStorage} disabled={storageLoading}>Aktualisieren</button>
           </div>
           {storageLoading ? <p>Speicher wird geprüft …</p> : !storageSummary ? <p>Speicherübersicht derzeit nicht verfügbar.</p> : <>
-            <p><strong>{(storageSummary.totalBytes/1000000000).toLocaleString("de-DE",{maximumFractionDigits:2})} GB</strong> gespeichert · {storageSummary.photoObjects} Fotodateien</p>
+            <p><strong>{(storageSummary.totalBytes/1000000000).toLocaleString("de-DE",{maximumFractionDigits:2})} GB</strong> gespeichert · {storageSummary.photoObjects} Fotoobjekte (inkl. Vorschaubilder)</p>
             {storageSummary.budgetBytes !== null ? <>
               <progress max={100} value={Math.min(100,storageSummary.usagePercent)} aria-label="Speicherbelegung" style={{width:"100%",height:12}} />
               <p>{storageSummary.usagePercent.toLocaleString("de-DE")}% des für dieses Projekt eingeplanten Speicherbudgets</p>
