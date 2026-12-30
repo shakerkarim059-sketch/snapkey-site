@@ -2,6 +2,7 @@ import {retentionEnabled,albumRetention,mayReadMedia,mayWriteMedia,signedMediaTt
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { randomUUID } from "node:crypto";
+import {ensurePhotoPreview,thumbnailsEnabled} from "../../../lib/photo-preview.mjs";
 import { signGalleryMedia } from "../../../lib/gallery-media.mjs";
 import { getAccess, hasEventAccess, signToken, verifyToken } from "../../../lib/access-control.mjs";
 
@@ -36,12 +37,18 @@ async function memberPhoto(eventId, photoId) {
 
 async function readGallery(event,retention,role) {
   if(!mayReadMedia(retention,role))return {photos:[],likes:[],comments:[]};
-  const {data:photos,error} = await supabase.from("photos").select(photoFields).eq("event_id",event.id).order("created_at",{ascending:true});
+  const {data:photos,error} = await supabase.from("photos").select(photoFields+(thumbnailsEnabled()?",preview_path":"")).eq("event_id",event.id).order("created_at",{ascending:true});
   if (error) throw new Error("Unable to load gallery");
   const ids = photos.map(p=>p.id);
+  async function interactions(table,fields,orderBy=null){
+    const batches=[];for(let i=0;i<ids.length;i+=100)batches.push(ids.slice(i,i+100));
+    const rows=[];for(let i=0;i<batches.length;i+=3){const response=await Promise.all(batches.slice(i,i+3).map(batch=>{let q=supabase.from(table).select(fields).in("photo_id",batch);if(orderBy)q=q.order(orderBy,{ascending:true});return q}));
+      for(const row of response){if(row.error)return{data:null,error:row.error};rows.push(...(row.data||[]))}}
+    return {data:rows,error:null};
+  }
   const [likes,comments,signed] = await Promise.all([
-    ids.length?supabase.from("photo_likes").select("id,photo_id").in("photo_id",ids):Promise.resolve({data:[],error:null}),
-    ids.length?supabase.from("photo_comments").select("id,photo_id,author_name,comment_text,created_at").in("photo_id",ids).order("created_at",{ascending:true}):Promise.resolve({data:[],error:null}),
+    interactions("photo_likes","id,photo_id"),
+    interactions("photo_comments","id,photo_id,author_name,comment_text,created_at","created_at"),
     signGalleryMedia(supabase.storage.from("photos"),photos,signedMediaTtl(retention,role))
   ]);
   if (likes.error || comments.error) throw new Error("Unable to load photo interactions");
@@ -88,8 +95,10 @@ export async function POST(request) {
       const {data:existing,error:e}=await supabase.from("photos").select("id").eq("event_id",event.id).eq("file_path",ticket.path).maybeSingle();
       if(e) return failed();
       if(existing) return result({success:true});
-      const {error}=await supabase.from("photos").insert({event_id:event.id,file_name:ticket.fileName,file_path:ticket.path,caption:String(body.caption||"").slice(0,2000)||null});
-      return error?failed():result({success:true});
+      const {data:created,error}=await supabase.from("photos").insert({event_id:event.id,file_name:ticket.fileName,file_path:ticket.path,caption:String(body.caption||"").slice(0,2000)||null}).select("id,event_id,file_name,file_path").single();
+      if(error)return failed();
+      if(thumbnailsEnabled()&&created){try{await ensurePhotoPreview(supabase,created)}catch{console.warn("Photo preview unavailable; original retained")}}
+      return result({success:true});
     }
     const photo=await memberPhoto(event.id,body.photoId);
     if(!photo) return result({error:"Foto nicht gefunden."},404);
