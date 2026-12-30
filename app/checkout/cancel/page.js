@@ -1,6 +1,7 @@
 import Link from "next/link";
 
-export default function CheckoutCancelPage({ searchParams }) {
+export default async function CheckoutCancelPage({ searchParams }) {
+  searchParams = await searchParams;
   const eventSlug = searchParams?.event;
   return (
     <main className="cancel-page">

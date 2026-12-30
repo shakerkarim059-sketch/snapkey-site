@@ -1,0 +1,8 @@
+# Local build and secrets
+node_modules/
+.next/
+.env*
+!.env.example
+*.pem
+*.key
+.vercel/

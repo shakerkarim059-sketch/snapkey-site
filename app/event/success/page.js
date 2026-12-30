@@ -2,8 +2,13 @@
 
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
+import { Suspense } from "react";
 
 export default function SuccessPage() {
+  return <Suspense fallback={<main>Album wird geladen…</main>}><SuccessContent /></Suspense>;
+}
+
+function SuccessContent() {
   const params = useSearchParams();
 const slug = params.get("slug");
 const guestCode = params.get("code");

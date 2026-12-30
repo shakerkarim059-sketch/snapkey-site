@@ -1,0 +1,16 @@
+{
+  "crons": [
+    {
+      "path": "/api/retention-reminders",
+      "schedule": "0 8 * * *"
+    },
+    {
+      "path": "/api/retention-preview",
+      "schedule": "0 3 * * *"
+    },
+    {
+      "path": "/api/retention-purge",
+      "schedule": "30 3 * * *"
+    }
+  ]
+}

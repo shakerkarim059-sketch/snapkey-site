@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import crypto from "crypto";
+import {openAlbumCode} from "../../../lib/album-codes.mjs";
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL,
@@ -59,7 +60,7 @@ export async function GET(request) {
       .order("created_at", { ascending: false });
 
     if (eventsError) {
-      console.error("Fehler beim Laden der Events:", eventsError);
+      console.error("Admin events query failed");
 
       return NextResponse.json(
         { error: "Events konnten nicht geladen werden." },
@@ -103,12 +104,14 @@ export async function GET(request) {
     }
 
     return NextResponse.json({
-      events: events || [],
+      events: (events||[]).map(({admin_password,access_password,...event})=>({
+        ...event,access_password:openAlbumCode(access_password,event.slug,"guest"),
+      })),
       failedOrders: failedOrders || [],
       batchCount: batchCount || 0,
     });
   } catch (error) {
-    console.error("Fehler bei admin-dashboard API:", error);
+    console.error("Admin dashboard failed");
 
     return NextResponse.json(
       { error: "Interner Serverfehler." },

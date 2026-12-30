@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { supabase } from "../../lib/supabase";
+
 
 export default function CardOrderPage() {
   const [customerName, setCustomerName] = useState("");
@@ -44,8 +44,8 @@ export default function CardOrderPage() {
 
     setSubmitting(true);
 
-    const { error } = await supabase.from("card_orders").insert([
-      {
+    try {
+      const response=await fetch("/api/card-order",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({
         customer_name: customerName.trim(),
         customer_email: customerEmail.trim(),
         display_name: displayName.trim(),
@@ -56,12 +56,11 @@ export default function CardOrderPage() {
         card_style: cardStyle,
         note: note.trim() || null,
         status: "neu",
-      },
-    ]);
-
-    if (error) {
-      console.error("Fehler beim Speichern der Kartenbestellung:", error);
-      alert("Bestellung konnte nicht gespeichert werden: " + error.message);
+      })});
+      const result=await response.json();
+      if(!response.ok) throw new Error(result.error||"Bestellung konnte nicht gespeichert werden.");
+    } catch (error) {
+      alert(error.message);
       setSubmitting(false);
       return;
     }

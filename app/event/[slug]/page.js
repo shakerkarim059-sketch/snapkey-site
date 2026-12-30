@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useSearchParams } from "next/navigation";
 import { supabase } from "../../../lib/supabase";
+import { GALLERY_PAGE_SIZE } from "../../../lib/gallery-media.mjs";
+import {makeAlbumZipPart} from "../../../lib/album-zip.mjs";
 import {
   SIZE_OPTIONS,
   FRAME_OPTIONS,
@@ -14,34 +16,35 @@ const LOCAL_LIKE_STORAGE_KEY = "family-photo-liked-map";
 const LOCAL_SELECTED_PHOTOS_KEY = "snapkey-selected-photos-map";
 const LOCAL_SNAPKEY_ORDER_FORM_KEY = "snapkey-order-form-map";
 
-const EVENT_BASE_PRICE = 29;
+import { EVENT_FEE_CENTS, SNAPKEY_TYPES, snapkeyPrice, euro } from "../../../lib/snapkey-pricing.mjs";
+
 
 const KEY_TYPES = {
   basic: {
-    name: "Snapkey Mini",
+    name: SNAPKEY_TYPES.basic.name,
     label: "Für viele Gäste",
     description:
       "Der leichte Einstieg für große Feiern. Klein, praktisch und perfekt, damit jeder Gast Erinnerungen teilen kann.",
-    price: 1.9,
+    price: SNAPKEY_TYPES.basic.price / 100,
     image: "/nfc-chip.jpg",
     points: ["Tap + QR-Code", "Für viele Gäste", "Günstigste Variante"],
   },
   standard: {
-    name: "Snapkey Card",
+    name: SNAPKEY_TYPES.standard.name,
     label: "Am beliebtesten",
     description:
       "Eine elegante Karte mit persönlichem Design. Perfekt für Tische, Einladungen oder als hochwertiges Gastgeschenk.",
-    price: 2.9,
+    price: SNAPKEY_TYPES.standard.price / 100,
     image: "/pvc-cards.jpg",
     points: ["Premium Kartenlook", "Persönliches Design", "Für jeden Anlass"],
     featured: true,
   },
   premium: {
-    name: "Snapkey Wood",
+    name: SNAPKEY_TYPES.premium.name,
     label: "Als Erinnerung",
     description:
       "Ein natürlicher Holz-Snapkey, der nach dem Event bleibt. Emotional, hochwertig und besonders persönlich.",
-    price: 7.9,
+    price: SNAPKEY_TYPES.premium.price / 100,
     image: "/wood-keychain.jpg",
     points: ["Natürliches Holz", "Sehr emotional", "Zum Mitnehmen"],
   },
@@ -65,6 +68,12 @@ export default function EventPage() {
   const slug = Array.isArray(params?.slug) ? params.slug[0] : params?.slug;
 
   const [eventData, setEventData] = useState(null);
+  const [retention, setRetention] = useState({state:"legacy",expiresAt:null,exportUntil:null});
+  const [extendingAlbum,setExtendingAlbum]=useState(false);
+  const [exportingAlbum,setExportingAlbum]=useState(false);
+  const [exportStatus,setExportStatus]=useState(null);
+  const canInteract=["legacy","active","permanent"].includes(retention.state);
+  const exportSnapshot=useRef(null);
   const [eventNotFound, setEventNotFound] = useState(false);
 
   const [isAuthenticated, setIsAuthenticated] = useState(false);
@@ -114,6 +123,8 @@ const [resendingAdminCode, setResendingAdminCode] = useState(false);
 
   const [selectedYearFilter, setSelectedYearFilter] = useState("all");
   const [selectedMonthFilter, setSelectedMonthFilter] = useState("all");
+  const [visiblePhotoCount, setVisiblePhotoCount] = useState(GALLERY_PAGE_SIZE);
+  useEffect(() => { setVisiblePhotoCount(GALLERY_PAGE_SIZE); }, [slug, selectedYearFilter, selectedMonthFilter]);
 
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [selectedPhotoIndex, setSelectedPhotoIndex] = useState(0);
@@ -154,13 +165,11 @@ const [cartOpen, setCartOpen] = useState(false);
 
   useEffect(() => {
     if (!slug) return;
+    setIsAuthenticated(false);
+    setIsAdmin(false);
+    setPhotos([]); setPhotoLikes([]); setPhotoComments([]);
     fetchEventBySlug();
   }, [slug]);
-
-  useEffect(() => {
-  if (!slug) return;
-  checkExistingSession();
-}, [slug]);
 
   useEffect(() => {
   if (!eventData?.id || typeof window === "undefined") return;
@@ -324,149 +333,89 @@ useEffect(() => {
     };
   }, [cartOpen, lightboxOpen]);
 
-  async function fetchEventBySlug() {
-    setLoadingEvent(true);
-    setEventNotFound(false);
-
-    const { data, error } = await supabase
-      .from("events")
-      .select(`
-        id,
-        title,
-        location,
-        category,
-        start_date,
-        end_date,
-        description,
-        slug,
-        likes_enabled,
-        comments_enabled,
-        setup_completed,
-        created_at
-      `)
-      .eq("slug", slug)
-      .single();
-
-    if (error || !data) {
-      console.error("Fehler beim Laden des Events:", error);
-      setEventData(null);
-      setEventNotFound(true);
-      setLoadingEvent(false);
-      return;
-    }
-
-    setEventData(data);
-    fillEditForm(data);
-
-    await Promise.all([
-      fetchPhotosForEvent(data.id),
-      fetchAllLikes(),
-      fetchAllComments(),
-    ]);
-
-    setLoadingEvent(false);
-  }
-
-async function checkExistingSession() {
-  if (!slug) return;
-
-  try {
-    const response = await fetch("/api/event-session", {
-      method: "GET",
-      credentials: "include",
-      cache: "no-store",
+  async function albumAction(action, fields = {}) {
+    const response = await fetch("/api/album-data", {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      credentials:"same-origin", body:JSON.stringify({slug,action,...fields})
     });
-
-    const result = await response.json();
-
-    if (!response.ok || !result?.authenticated) return;
-
-    if (!result.globalAdmin && String(result.slug) !== String(slug)) {
-      return;
-    }
-
-    setIsAuthenticated(true);
-    setIsAdmin(result.role === "admin");
-  } catch (error) {
-    console.error("Fehler beim Prüfen der Session:", error);
-  }
-}
-
-  async function attachSignedUrls(photoRows) {
-    return await Promise.all(
-      (photoRows || []).map(async (photo) => {
-        if (!photo.file_path) return { ...photo, signed_url: null };
-
-        const { data, error } = await supabase.storage
-          .from("photos")
-          .createSignedUrl(photo.file_path, 60 * 60);
-
-        if (error) {
-          console.error("Fehler beim Erzeugen der Signed URL:", error);
-          return { ...photo, signed_url: null };
-        }
-
-        return { ...photo, signed_url: data?.signedUrl || null };
-      })
-    );
+    const data=await response.json();
+    if (!response.ok) throw new Error(data.error||"Aktion fehlgeschlagen.");
+    return data;
   }
 
-  async function fetchPhotosForEvent(eventId) {
-    setLoadingPhotos(true);
-
-    const { data, error } = await supabase
-      .from("photos")
-      .select("*")
-      .eq("event_id", eventId)
-      .order("created_at", { ascending: true });
-
-    if (error) {
-      console.error("Fehler beim Laden der Fotos:", error);
-      alert("Fehler beim Laden der Fotos: " + error.message);
-      setLoadingPhotos(false);
-      return;
-    }
-
-    const photosWithSignedUrls = await attachSignedUrls(data || []);
-    setPhotos(photosWithSignedUrls);
-    setLoadingPhotos(false);
+  async function fetchEventBySlug({background=false} = {}) {
+    if(!background){setLoadingEvent(true);setEventNotFound(false);}
+    try {
+      const response=await fetch("/api/album-data?slug="+encodeURIComponent(slug), {cache:"no-store",credentials:"same-origin"});
+      if(response.status===401) {
+        setIsAuthenticated(false); setIsAdmin(false);
+        setEventData({slug,title:"Gemeinsames Album"});
+        setPhotos([]);setPhotoLikes([]);setPhotoComments([]);
+        return;
+      }
+      if(!response.ok){const problem=await response.json().catch(()=>({}));throw new Error(problem.error||"Album konnte nicht geladen werden.");}
+      const data=await response.json();
+      setEventData(data.event);setRetention(data.retention||{state:"legacy",expiresAt:null,exportUntil:null});if(!background)fillEditForm(data.event);
+      setPhotos(data.photos||[]);setPhotoLikes(data.likes||[]);setPhotoComments(data.comments||[]);
+      setIsAuthenticated(true);setIsAdmin(data.role==="admin");
+    } catch (error) {
+      setIsAuthenticated(false);setIsAdmin(false);setPhotos([]);setPhotoLikes([]);setPhotoComments([]);
+      setEventData({slug,title:"Gemeinsames Album"});
+      setLoginError(error.message);
+    } finally {if(!background)setLoadingEvent(false);}
   }
-
-  async function fetchAllLikes() {
-    setLoadingLikes(true);
-
-    const { data, error } = await supabase
-      .from("photo_likes")
-      .select("*")
-      .order("created_at", { ascending: true });
-
-    if (error) {
-      console.error("Fehler beim Laden der Likes:", error);
-      alert("Fehler beim Laden der Likes: " + error.message);
-    } else {
-      setPhotoLikes(data || []);
-    }
-
-    setLoadingLikes(false);
+  // Signed media URLs expire after one hour. Refresh while viewing,
+  // and after returning from background; never expose storage publicly.
+  useEffect(()=>{
+    if(!isAuthenticated||!slug)return;
+    let last=Date.now();
+    const refresh=()=>{
+      if(Date.now()-last<40*60*1000||document.visibilityState==="hidden")return;
+      last=Date.now();
+      void fetchEventBySlug({background:true});
+    };
+    const timer=setInterval(refresh,45*60*1000);
+    document.addEventListener("visibilitychange",refresh);
+    return ()=>{clearInterval(timer);document.removeEventListener("visibilitychange",refresh);};
+  },[isAuthenticated,slug]);
+  async function extendAlbum(){
+    if(!isAdmin||extendingAlbum)return;
+    setExtendingAlbum(true);
+    try{
+      const response=await fetch("/api/create-album-extension",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({slug})});
+      const data=await response.json();
+      if(!response.ok||!data.url)throw new Error(data.error||"Verlängerung fehlgeschlagen.");
+      const destination=new URL(data.url);
+      if(destination.protocol!=="https:"||destination.hostname!=="checkout.stripe.com")throw new Error("Ungültiger Zahlungslink.");
+      window.location.assign(data.url);
+    }catch(error){alert(error.message);setExtendingAlbum(false);}
   }
-
-  async function fetchAllComments() {
-    setLoadingComments(true);
-
-    const { data, error } = await supabase
-      .from("photo_comments")
-      .select("*")
-      .order("created_at", { ascending: true });
-
-    if (error) {
-      console.error("Fehler beim Laden der Kommentare:", error);
-      alert("Fehler beim Laden der Kommentare: " + error.message);
-    } else {
-      setPhotoComments(data || []);
-    }
-
-    setLoadingComments(false);
+  async function downloadAlbumPart(){
+    if(!isAdmin||exportingAlbum)return;
+    setExportingAlbum(true);
+    try{
+      const response=await fetch("/api/album-data?slug="+encodeURIComponent(slug),{cache:"no-store",credentials:"same-origin"});
+      if(!response.ok)throw new Error("Album konnte nicht zum Download geladen werden.");
+      const data=await response.json();
+      if(data.role!=="admin"||!data.photos?.length)throw new Error("Keine exportierbaren Fotos vorhanden.");
+      if(!exportSnapshot.current||exportSnapshot.current.slug!==slug||exportSnapshot.current.next>=exportSnapshot.current.ids.length){
+        exportSnapshot.current={slug,ids:data.photos.map(p=>String(p.id)),next:0,part:1};
+      }
+      const snap=exportSnapshot.current;
+      const byId=new Map(data.photos.map(p=>[String(p.id),p]));
+      const items=snap.ids.map(id=>byId.get(id));
+      const part=await makeAlbumZipPart(items,snap.next,{onProgress:(done,total)=>setExportStatus({done,total,part:snap.part})});
+      const url=URL.createObjectURL(part.blob);
+      const link=document.createElement("a");
+      link.href=url;link.download="Snapkey-"+slug.replace(/[^a-zA-Z0-9-]/g,"-")+"-Teil-"+snap.part+".zip";
+      document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60_000);
+      snap.next=part.next;snap.part++;
+      setExportStatus({done:snap.next,total:snap.ids.length,part:snap.part});
+    }catch(error){alert(error.message);}finally{setExportingAlbum(false);}
   }
+  async function fetchPhotosForEvent() { await fetchEventBySlug(); }
+  async function fetchAllLikes() { await fetchEventBySlug(); }
+  async function fetchAllComments() { await fetchEventBySlug(); }
 
   async function handleLogin() {
     if (!eventData || !slug) return;
@@ -486,15 +435,9 @@ async function checkExistingSession() {
         return;
       }
 
-      if (result.role === "admin") {
-        setIsAuthenticated(true);
-        setIsAdmin(true);
-        return;
-      }
-
-      if (result.role === "guest") {
-        setIsAuthenticated(true);
-        setIsAdmin(false);
+      if (result.role === "admin" || result.role === "guest") {
+        setPasswordInput("");
+        await fetchEventBySlug();
         return;
       }
 
@@ -564,6 +507,7 @@ async function handleResendAdminCode() {
     setEditingEventId(null);
     setLightboxOpen(false);
     setCartOpen(false);
+    setPhotos([]);setPhotoLikes([]);setPhotoComments([]);setEventData({slug,title:"Gemeinsames Album"});
   }
 
   function fillEditForm(event) {
@@ -669,36 +613,14 @@ async function handleResendAdminCode() {
     let uploadErrorFound = false;
 
     for (const file of selectedFiles) {
-      const fileExt = file.name.split(".").pop();
-      const generatedFileName = `${Date.now()}-${Math.random()
-        .toString(36)
-        .substring(2)}.${fileExt}`;
-      const filePath = `event-photos/${generatedFileName}`;
-
-      const { error: uploadError } = await supabase.storage
-        .from("photos")
-        .upload(filePath, file);
-
-      if (uploadError) {
-        console.error("Fehler beim Hochladen:", uploadError);
-        alert(`Foto "${file.name}" konnte nicht hochgeladen werden: ${uploadError.message}`);
-        uploadErrorFound = true;
-        continue;
-      }
-
-      const { error: insertError } = await supabase.from("photos").insert([
-        {
-          event_id: eventData.id,
-          file_name: generatedFileName,
-          file_path: filePath,
-          caption: caption || null,
-        },
-      ]);
-
-      if (insertError) {
-        console.error("Fehler beim Speichern in DB:", insertError);
-        alert(`DB-Fehler bei "${file.name}": ${insertError.message || "Unbekannter Fehler"}`);
-        uploadErrorFound = true;
+      try {
+        const prepared=await albumAction("prepare-upload",{name:file.name,size:file.size,type:file.type});
+        const {error}=await supabase.storage.from("photos").uploadToSignedUrl(prepared.path,prepared.token,file,{contentType:file.type,upsert:false});
+        if(error) throw error;
+        await albumAction("finish-upload",{receipt:prepared.receipt,caption});
+      } catch(error) {
+        alert("Datei konnte nicht hochgeladen werden: "+(error.message||"Unbekannter Fehler"));
+        uploadErrorFound=true;
       }
     }
 
@@ -767,7 +689,7 @@ async function handleResendAdminCode() {
 
   function isPhotoLikedByThisBrowser(photoId) {
     const likeMap = getStoredLikeMap();
-    return Boolean(likeMap[photoId]);
+    return Boolean(likeMap[photoId]?.receipt);
   }
 
   async function handleToggleLike(photoId) {
@@ -780,38 +702,15 @@ async function handleResendAdminCode() {
       const likeMap = getStoredLikeMap();
       const existingLikeId = likeMap[photoId];
 
-      if (existingLikeId) {
-        const { error } = await supabase
-          .from("photo_likes")
-          .delete()
-          .eq("id", existingLikeId);
-
-        if (error) {
-          console.error("Fehler beim Entfernen des Likes:", error);
-          alert("Like konnte nicht entfernt werden: " + error.message);
-          return;
-        }
-
-        delete likeMap[photoId];
-        setStoredLikeMap(likeMap);
-        setPhotoLikes((prev) => prev.filter((like) => like.id !== existingLikeId));
+      if (typeof existingLikeId === "object" && existingLikeId?.receipt) {
+        await albumAction("unlike",{photoId,receipt:existingLikeId.receipt});
+        delete likeMap[photoId];setStoredLikeMap(likeMap);
       } else {
-        const { data, error } = await supabase
-          .from("photo_likes")
-          .insert([{ photo_id: photoId }])
-          .select()
-          .single();
-
-        if (error) {
-          console.error("Fehler beim Liken:", error);
-          alert("Like konnte nicht gespeichert werden: " + error.message);
-          return;
-        }
-
-        likeMap[photoId] = data.id;
-        setStoredLikeMap(likeMap);
-        setPhotoLikes((prev) => [...prev, data]);
+        const result=await albumAction("like",{photoId});
+        likeMap[photoId]={receipt:result.receipt};setStoredLikeMap(likeMap);
       }
+      await fetchAllLikes();
+    } catch(error) { alert(error.message);
     } finally {
       setLikingPhotoId(null);
 
@@ -836,21 +735,11 @@ async function handleResendAdminCode() {
 
     setSubmittingCommentPhotoId(photoId);
 
-    const { error } = await supabase.from("photo_comments").insert([
-      {
-        photo_id: photoId,
-        author_name: authorName || "Unbekannt",
-        comment_text: commentText,
-      },
-    ]);
-
-    if (error) {
-      console.error("Fehler beim Speichern des Kommentars:", error);
-      alert("Kommentar konnte nicht gespeichert werden: " + error.message);
-    } else {
-      setCommentDrafts((prev) => ({ ...prev, [photoId]: "" }));
+    try {
+      await albumAction("comment",{photoId,author:authorName,comment:commentText});
+      setCommentDrafts((prev)=>({...prev,[photoId]:""}));
       await fetchAllComments();
-    }
+    } catch(error) { alert(error.message); }
 
     setSubmittingCommentPhotoId(null);
   }
@@ -906,6 +795,7 @@ async function handleResendAdminCode() {
           city,
           country,
           orderNote,
+          expectedTotalCents: totalPriceInCent,
           items: selectedPhotos.map((photo) => {
             const options = photoOrderOptions[photo.id] || {
               printOption: "13x18",
@@ -929,6 +819,7 @@ async function handleResendAdminCode() {
         return;
       }
 
+      if(Number(orderResult?.order?.total_price)!==totalPriceInCent){alert("Der Bestellpreis stimmt nicht überein. Bitte lade die Seite neu.");setSubmittingOrder(false);return;}
       const orderId = orderResult?.order?.id;
 
       if (!orderId) {
@@ -980,7 +871,7 @@ async function handleResendAdminCode() {
     }
 
     if (customDesignFile?.name) {
-      parts.push(`Referenzbild: ${customDesignFile.name}`);
+      parts.push("Referenzbild beigefügt");
     }
 
     if (wantsDesignConsulting) {
@@ -1017,7 +908,8 @@ async function handleResendAdminCode() {
 
       const parsedQuantity = customQuantity ? Number(customQuantity) : selectedQuantity;
 
-      if (!Number.isInteger(parsedQuantity) || parsedQuantity <= 0) {
+      const requestedPrice = snapkeyPrice(selectedKeyType,parsedQuantity);
+      if (!requestedPrice) {
         alert("Bitte eine gültige Menge wählen.");
         return;
       }
@@ -1039,13 +931,11 @@ async function handleResendAdminCode() {
 
       setSubmittingSnapkeyOrder(true);
 
-      const createOrderResponse = await fetch("/api/create-snapkey-order", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+      const orderPayload = {
           eventId: eventData.id,
           keyType: selectedKeyType,
           quantity: parsedQuantity,
+          expectedTotalCents: requestedPrice.total,
           designVariant: getDesignVariantForOrder(),
           customerName: snapkeyCustomerName,
           customerEmail: snapkeyCustomerEmail,
@@ -1055,8 +945,17 @@ async function handleResendAdminCode() {
           city: snapkeyCity,
           country: snapkeyCountry,
           orderNote: getSnapkeyOrderNote(),
-        }),
-      });
+      };
+
+      let orderBody=JSON.stringify(orderPayload);
+      let headers={"Content-Type":"application/json"};
+      if(selectedDesign==="custom"&&customDesignFile){
+        orderBody=new FormData();
+        orderBody.append("order",JSON.stringify(orderPayload));
+        orderBody.append("reference",customDesignFile);
+        headers={};
+      }
+      const createOrderResponse=await fetch("/api/create-snapkey-order",{method:"POST",headers,body:orderBody});
 
       const createOrderResult = await createOrderResponse.json();
 
@@ -1070,6 +969,11 @@ async function handleResendAdminCode() {
         return;
       }
 
+      if (Number(createOrderResult?.order?.total_price) !== requestedPrice.total) {
+        alert("Der Bestellpreis stimmt nicht überein. Bitte lade die Seite neu.");
+        setSubmittingSnapkeyOrder(false);
+        return;
+      }
       const orderId = createOrderResult?.order?.id;
 
       if (!orderId) {
@@ -1261,7 +1165,7 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
 
   const finalQuantity = customQuantity ? Number(customQuantity) : selectedQuantity;
   const selectedKey = KEY_TYPES[selectedKeyType];
-  const setupTotalPrice = EVENT_BASE_PRICE + finalQuantity * selectedKey.price;
+  const setupPrice = snapkeyPrice(selectedKeyType,finalQuantity);
 
   const selectedPhotos = filteredPhotos.filter((photo) =>
     selectedPhotoIds.includes(photo.id)
@@ -1402,7 +1306,7 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
                 "Fotos und Videos von Familie, Freunden und Gästen sammeln – automatisch an einem gemeinsamen Ort."}
             </p>
 
-            {eventData?.setup_completed && (
+            {eventData?.setup_completed && canInteract && (
               <div className="hero-actions">
                 <button type="button" onClick={scrollToUpload} className="primary-button">
                   Fotos hochladen
@@ -1424,7 +1328,7 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
               </div>
             )}
 
-            {isAdmin && (
+            {isAdmin && canInteract && (
               <div className="admin-actions">
                 <button type="button" onClick={startEditingEvent} className="small-link-button">
                   Event bearbeiten
@@ -1435,7 +1339,7 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
 
           <div className="album-hero-visual">
             {coverPhoto?.signed_url ? (
-              <img src={coverPhoto.signed_url} alt="Album Cover" />
+              <img src={coverPhoto.signed_url} alt="Album Cover" decoding="async" fetchPriority="high" />
             ) : (
               <div className="hero-placeholder">
                 <span>📸</span>
@@ -1445,6 +1349,22 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
             )}
           </div>
         </header>
+
+        {eventData?.setup_completed && (
+          <section className="album-overview-card">
+            <div className="album-overview-header">
+              <div><div className="eyebrow">Album-Speicher</div><h2>{retention.state==="permanent"?"Dauerhaftes Album":retention.state==="active"?"Verfügbar bis "+new Date(retention.expiresAt).toLocaleDateString("de-DE",{timeZone:"Europe/Berlin"}):retention.state==="export-only"?"Laufzeit beendet":retention.state==="archived"?"Album archiviert":retention.state==="unconfigured"?"Laufzeit wird geprüft":"Deine Erinnerungen sichern"}</h2></div>
+            </div>
+            {retention.state==="export-only"&&<p>Für Gäste geschlossen. Als Admin kannst du noch bis {new Date(retention.exportUntil).toLocaleDateString("de-DE",{timeZone:"Europe/Berlin"})} exportieren oder eine Verlängerung buchen.</p>}
+            {retention.state==="archived"&&<p>Die Exportfrist ist beendet. Bitte wende dich bei Fragen an Snapkey.</p>}
+            {isAdmin&&["active","export-only"].includes(retention.state)&&<button type="button" className="primary-button" disabled={extendingAlbum} onClick={extendAlbum}>{extendingAlbum?"Wird geöffnet…":"30 Tage verlängern · 4,99 €"}</button>}
+            {isAdmin&&photos.length>0&&["legacy","active","permanent","export-only"].includes(retention.state)&&<div style={{marginTop:16}}>
+              <button type="button" className="secondary-button" disabled={exportingAlbum} onClick={downloadAlbumPart}>{exportingAlbum?"ZIP wird erstellt…":exportStatus?.done>0&&exportStatus.done<exportStatus.total?"Nächsten ZIP-Teil herunterladen":"Gesamtes Album herunterladen"}</button>
+              <p>Originaldateien als ZIP. Große Alben werden in mehrere handliche Teile aufgeteilt.</p>
+              {exportStatus&&<p>{exportStatus.done} von {exportStatus.total} Dateien {exportingAlbum?"verarbeitet":"für den Download erstellt"}</p>}
+            </div>}
+          </section>
+        )}
 
         {!eventData?.setup_completed && !isSetupMode && (
           <section className="locked-card">
@@ -1468,7 +1388,7 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
           </section>
         )}
 
-        {isSetupMode && (
+        {isSetupMode && isAdmin && (canInteract || retention.state==="unpaid") && (
           <section className="setup-card">
             <div className="setup-hero">
               <div className="eyebrow">Snapkey Setup</div>
@@ -1514,7 +1434,7 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
                         <div className="snapkey-body">
                           <div className="snapkey-title-row">
                             <h3>{item.name}</h3>
-                            <strong>{item.price.toFixed(2)} €</strong>
+                            <strong>{euro(SNAPKEY_TYPES[key].price)}</strong>
                           </div>
 
                           <p>{item.description}</p>
@@ -1554,9 +1474,10 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
                         <input
                           ref={customDesignInputRef}
                           type="file"
-                          accept="image/*"
+                          accept="image/jpeg,image/png,image/webp"
                           onChange={(e) => {
                             const file = e.target.files?.[0];
+                            if(file&&(!["image/jpeg","image/png","image/webp"].includes(file.type)||file.size>2*1024*1024)){alert("Bitte JPG, PNG oder WebP bis 2 MB wählen.");e.target.value="";setCustomDesignFile(null);return;}
                             setCustomDesignFile(file || null);
                           }}
                           style={{ display: "none" }}
@@ -1573,7 +1494,7 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
                         <p>
                           {customDesignFile
                             ? `Ausgewählt: ${customDesignFile.name}`
-                            : "Lade ein Beispielbild, Logo oder Designvorschlag hoch."}
+                            : "Wähle ein Beispielbild, Logo oder Designvorschlag (JPG, PNG, WebP bis 2 MB). Die Datei wird mit der Bestellung privat übermittelt."}
                         </p>
                       </div>
 
@@ -1714,14 +1635,14 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
 
                 <div className="summary-line">
                   <span>Eventseite</span>
-                  <strong>{EVENT_BASE_PRICE.toFixed(2)} €</strong>
+                  <strong>{euro(EVENT_FEE_CENTS)}</strong>
                 </div>
 
                 <div className="summary-line">
                   <span>
                     {selectedKey.name} × {finalQuantity}
                   </span>
-                  <strong>{(selectedKey.price * finalQuantity).toFixed(2)} €</strong>
+                  <strong>{setupPrice ? euro(setupPrice.unit * finalQuantity) : "Ungültige Menge"}</strong>
                 </div>
 
                 <div className="summary-line">
@@ -1731,11 +1652,12 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
                   </strong>
                 </div>
 
+                <div className="summary-line"><span>Versand innerhalb Deutschlands</span><strong>{setupPrice&&setupPrice.shipping>0?euro(setupPrice.shipping):"Noch nicht festgelegt"}</strong></div>
                 <div className="summary-divider" />
 
                 <div className="summary-total">
                   <span>Gesamt</span>
-                  <strong>{setupTotalPrice.toFixed(2)} €</strong>
+                  <strong>{setupPrice ? euro(setupPrice.total) : "Ungültige Menge"}</strong>
                 </div>
 
                 <div className="trust-box">
@@ -1743,23 +1665,24 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
                   <div>✓ Gäste brauchen keine App</div>
                   <div>✓ Persönliches Design möglich</div>
                   <div>✓ Sichere Zahlung über Stripe</div>
-                  <div>✓ 1 Monat Speicherung inklusive</div>
+                  <div>✓ 30 Tage Speicherung inklusive</div>
                 </div>
 
                 <div className="storage-note">
-                  Fotos & Videos bleiben standardmäßig 1 Monat gespeichert.
-                  Danach optional für 4,99 € pro Monat verlängerbar.
+                  {process.env.NEXT_PUBLIC_SNAPKEY_DELIVERY_TERMS ? <p>{process.env.NEXT_PUBLIC_SNAPKEY_DELIVERY_TERMS}</p> : <p>Lieferzeit wird vor Verkaufsstart bekanntgegeben.</p>}
+                  30 Tage Speicherzeit sind ab Eventdatum bzw. Eventende oder späterer bezahlter Freischaltung inklusive.
+                  Danach jede weitere 30-Tage-Verlängerung einmalig 4,99 €. Kein Abo. ZIP-Download der Originaldateien inklusive.
                 </div>
 
                 <button
                   type="button"
-                  disabled={submittingSnapkeyOrder}
+                  disabled={submittingSnapkeyOrder||!setupPrice}
                   onClick={handleSubmitSnapkeyOrder}
                   className="primary-button full"
                 >
                   {submittingSnapkeyOrder
                     ? "Bestellung wird vorbereitet..."
-                    : "Jetzt bestellen & Event freischalten"}
+                    : "Weiter zur Zahlung"}
                 </button>
               </aside>
             </div>
@@ -1824,7 +1747,7 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
           </form>
         )}
 
-        {eventData?.setup_completed && (
+        {eventData?.setup_completed && canInteract && (
           <>
 {filteredPhotos.length > 0 && (
   <section className="album-overview-card">
@@ -1851,7 +1774,8 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
         onClick={() => openLightbox(index)}
       >
         <img
-          src={photo.signed_url}
+          src={photo.signed_url || undefined}
+          loading="lazy" decoding="async"
           alt={photo.caption || `Foto ${index + 1}`}
         />
 
@@ -2005,8 +1929,9 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
               ) : filteredPhotos.length === 0 ? (
                 <div className="center-card">Noch keine Fotos in diesem Album.</div>
               ) : (
+                <>
                 <div className="masonry-grid">
-                  {filteredPhotos.map((photo, index) => {
+                  {filteredPhotos.slice(0, visiblePhotoCount).map((photo, index) => {
                     const likesForPhoto = getLikesForPhoto(photo.id);
                     const commentsForPhoto = getCommentsForPhoto(photo.id);
                     const likedByThisBrowser = isPhotoLikedByThisBrowser(photo.id);
@@ -2015,7 +1940,9 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
                     return (
                       <article key={photo.id} className={isSelected ? "photo-item selected" : "photo-item"}>
                         <img
-                          src={photo.signed_url}
+                          src={photo.signed_url || undefined}
+                          loading="lazy" decoding="async"
+                          width={400} height={300}
                           alt={photo.caption || photo.file_name || "Foto"}
                           onClick={() => openLightbox(index)}
                         />
@@ -2109,6 +2036,16 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
                     );
                   })}
                 </div>
+                {visiblePhotoCount < filteredPhotos.length && (
+                  <div className="gallery-more">
+                    <p>{Math.min(visiblePhotoCount, filteredPhotos.length)} von {filteredPhotos.length} Fotos</p>
+                    <button type="button" className="secondary-button"
+                      onClick={() => setVisiblePhotoCount(n => n + GALLERY_PAGE_SIZE)}>
+                      Weitere Fotos laden
+                    </button>
+                  </div>
+                )}
+                </>
               )}
             </section>
           </>
@@ -2144,7 +2081,8 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
                     return (
                       <article key={photo.id} className="cart-photo-card">
                         <img
-                          src={photo.signed_url || ""}
+                          src={photo.signed_url || undefined}
+                          loading="lazy" decoding="async"
                           alt={photo.caption || photo.file_name || "Foto"}
                         />
 
@@ -3165,12 +3103,19 @@ function EventStyles() {
         box-shadow: 0 8px 22px rgba(26, 22, 18, 0.05);
       }
 
+      .gallery-more {
+        text-align: center;
+        padding: 18px 0;
+      }
+
       .photo-item.selected {
         box-shadow: 0 0 0 3px var(--gold), 0 12px 32px rgba(26, 22, 18, 0.08);
       }
 
       .photo-item > img {
         width: 100%;
+        height: auto;
+        aspect-ratio: auto 4 / 3;
         display: block;
         cursor: zoom-in;
       }

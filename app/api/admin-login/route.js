@@ -1,24 +1,15 @@
 import { NextResponse } from "next/server";
-import crypto from "crypto";
-
-function signSession(data) {
-  const secret = process.env.SESSION_SECRET;
-
-  const payload = Buffer.from(JSON.stringify(data)).toString("base64url");
-
-  const signature = crypto
-    .createHmac("sha256", secret)
-    .update(payload)
-    .digest("base64url");
-
-  return `${payload}.${signature}`;
-}
+import {createClient} from "@supabase/supabase-js";
+import {signToken} from "../../../lib/access-control.mjs";
+import {createHash,timingSafeEqual} from "node:crypto";
+import {consumeRateLimit} from "../../../lib/rate-limit.mjs";
+const supabase=createClient(process.env.NEXT_PUBLIC_SUPABASE_URL,process.env.SUPABASE_SERVICE_ROLE_KEY);
 
 export async function POST(req) {
   try {
     const { password } = await req.json();
 
-    if (!password) {
+    if (typeof password!=="string"||!password||password.length>256) {
       return NextResponse.json(
         { error: "Passwort fehlt." },
         { status: 400 }
@@ -32,14 +23,16 @@ export async function POST(req) {
       );
     }
 
-    if (password !== process.env.ADMIN_PASSWORD) {
+    if(!await consumeRateLimit(supabase,req,"global-admin","all",5,900))
+      return NextResponse.json({error:"Zu viele Versuche. Bitte später erneut versuchen."},{status:429,headers:{"Retry-After":"900","Cache-Control":"no-store"}});
+    if (!timingSafeEqual(createHash("sha256").update(password).digest(),createHash("sha256").update(process.env.ADMIN_PASSWORD).digest())) {
       return NextResponse.json(
         { error: "Falsches Passwort." },
         { status: 401 }
       );
     }
 
-    const token = signSession({
+    const token = signToken({
       role: "super_admin",
       exp: Date.now() + 1000 * 60 * 60 * 8,
     });
@@ -58,7 +51,7 @@ export async function POST(req) {
 
     return response;
   } catch (error) {
-    console.error("Admin Login Fehler:", error);
+    console.error("Admin login failed");
 
     return NextResponse.json(
       { error: "Serverfehler." },

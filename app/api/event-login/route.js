@@ -1,67 +1,46 @@
+import {retentionEnabled,albumRetention,mayReadMedia} from "../../../lib/album-retention.mjs";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import crypto from "crypto";
+import {signToken} from "../../../lib/access-control.mjs";
+import {albumRole,normalizeCode} from "../../../lib/album-codes.mjs";
+import {consumeRateLimit} from "../../../lib/rate-limit.mjs";
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL,
   process.env.SUPABASE_SERVICE_ROLE_KEY
 );
 
-function signSession(data) {
-  const secret = process.env.SESSION_SECRET;
-  const payload = Buffer.from(JSON.stringify(data)).toString("base64url");
-  const signature = crypto
-    .createHmac("sha256", secret)
-    .update(payload)
-    .digest("base64url");
-
-  return `${payload}.${signature}`;
-}
-
 export async function POST(request) {
   try {
     const body = await request.json();
-    const slug = body?.slug?.trim();
-    const password = body?.password?.trim();
+    const slug = typeof body?.slug==="string"?body.slug.trim():"";
+    const password = normalizeCode(body?.password);
 
-    if (!slug || !password) {
+    if (!slug || slug.length>200 || !password || password.length>256) {
       return NextResponse.json(
         { error: "Slug und Passwort sind erforderlich." },
         { status: 400 }
       );
     }
 
+    if(!await consumeRateLimit(supabase,request,"login-ip","all",40,600) ||
+       !await consumeRateLimit(supabase,request,"login-album",slug,8,600)){
+      return NextResponse.json({error:"Zu viele Versuche. Bitte später erneut versuchen."},{status:429,headers:{"Cache-Control":"no-store","Retry-After":"600"}});
+    }
     const { data: event, error } = await supabase
       .from("events")
-      .select("id, slug, access_password, admin_password")
+      .select("id, slug, access_password, admin_password" + (retentionEnabled()?",setup_completed,retention_exempt,retention_expires_at":""))
       .eq("slug", slug)
       .single();
 
-    if (error || !event) {
-      return NextResponse.json(
-        { error: "Event nicht gefunden." },
-        { status: 404 }
-      );
-    }
-
-    let role = null;
-
-    if (password === String(event.admin_password).trim()) {
-      role = "admin";
-    } else if (password === String(event.access_password).trim()) {
-      role = "guest";
-    } else {
-      return NextResponse.json(
-        { error: "Falsches Passwort." },
-        { status: 401 }
-      );
-    }
-
-    const token = signSession({
+    const role=error||!event?null:albumRole(password,event);
+    if(!role)return NextResponse.json({error:"Zugangsdaten stimmen nicht."},{status:401,headers:{"Cache-Control":"no-store"}});
+    if(retentionEnabled()&&role==="guest"&&!mayReadMedia(albumRetention(event),role)) return NextResponse.json({error:"Dieses Album ist noch nicht freigeschaltet oder abgelaufen."},{status:403,headers:{"Cache-Control":"no-store"}});
+    const token = signToken({
       eventId: event.id,
       slug: event.slug,
       role,
-      exp: Date.now() + 1000 * 60 * 60 * 24 * 7,
+      exp: Date.now() + 1000 * 60 * 60 * (role==="admin"?8:24*7),
     });
 
     const response = NextResponse.json({
@@ -74,12 +53,12 @@ export async function POST(request) {
       secure: process.env.NODE_ENV === "production",
       sameSite: "lax",
       path: "/",
-      maxAge: 60 * 60 * 24 * 7,
+      maxAge: 60 * 60 * (role==="admin"?8:24*7),
     });
 
     return response;
   } catch (error) {
-    console.error("Fehler bei event-login API:", error);
+    console.error("Event login failed");
     return NextResponse.json(
       { error: "Interner Serverfehler." },
       { status: 500 }

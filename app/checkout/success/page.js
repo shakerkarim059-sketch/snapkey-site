@@ -1,11 +1,32 @@
 import Link from "next/link";
+import { cookies } from "next/headers";
+import { createClient } from "@supabase/supabase-js";
+import { getAccess } from "../../../lib/access-control.mjs";
+import { confirmedCheckout } from "../../../lib/checkout-status.mjs";
+export const dynamic = "force-dynamic";
 
-export default function SuccessPage({ searchParams }) {
+export default async function SuccessPage({ searchParams }) {
+  searchParams = await searchParams;
   const eventSlug = searchParams?.event;
-  const guestCode = searchParams?.code;
+  const access = getAccess({cookies:await cookies()});
+  const db = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL,process.env.SUPABASE_SERVICE_ROLE_KEY);
+  const confirmed = await confirmedCheckout(db,access,searchParams?.session_id,eventSlug,searchParams?.extension==="1");
+  if(confirmed?.type==="extension")return (<main style={{maxWidth:640,margin:"60px auto",padding:24,fontFamily:"system-ui"}}><h1>Album verlängert</h1><p>Die Zahlung wurde bestätigt. Dein Album ist bis zum {new Date(confirmed.expiresAt).toLocaleDateString("de-DE",{timeZone:"Europe/Berlin"})} verfügbar.</p><Link href={"/event/"+encodeURIComponent(eventSlug)}>Zum Album</Link></main>);
+  if (!confirmed || confirmed.type === "photo") {
+    return (
+      <main style={{maxWidth:640,margin:"60px auto",padding:24,fontFamily:"system-ui"}}>
+        <h1>{confirmed?.type === "photo" ? "Fotobestellung bezahlt" : "Zahlungsstatus wird geprüft"}</h1>
+        <p>{confirmed?.type === "photo"
+          ? "Deine Zahlung wurde bestätigt. Deine Fotobestellung wird vorbereitet."
+          : "Die Zahlung ist hier noch nicht bestätigt. Bitte warte auf die Verarbeitung. Starte keine weitere Zahlung, solange diese noch läuft."}</p>
+        <Link href="/">Zur Startseite</Link>
+      </main>
+    );
+  }
+  const guestCode = confirmed.guestCode;
   const eventUrl = eventSlug
-    ? `https://getsnapkey.de/event/${eventSlug}`
-    : "https://getsnapkey.de";
+    ? `${process.env.NEXT_PUBLIC_APP_URL}/event/${eventSlug}`
+    : process.env.NEXT_PUBLIC_APP_URL;
 
 const whatsappText = encodeURIComponent(
   eventSlug
@@ -351,7 +372,7 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`
         </div>
 
         <p className="hint">
-          Du erhältst zusätzlich eine Bestätigung per E-Mail. Bewahre sie gut auf, damit du deinen Album-Link später wiederfindest.
+          Bewahre deinen Album-Link gut auf, damit du ihn später wiederfindest.
         </p>
       </section>
     </main>

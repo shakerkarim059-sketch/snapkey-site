@@ -13,7 +13,7 @@ export const viewport = {
 export default function RootLayout({ children }) {
   return (
     <html lang="de">
-      <body>{children}</body>
+      <body>{children}<div style={{padding:"16px 20px",textAlign:"center",fontFamily:"system-ui",fontSize:"15px",background:"#faf8f5",color:"#222"}}><a href="/widerruf" style={{textDecoration:"underline",fontWeight:600}}>Vertrag widerrufen</a></div></body>
     </html>
   );
 }

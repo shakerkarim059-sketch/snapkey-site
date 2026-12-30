@@ -1,3 +1,5 @@
+import { fulfillmentEnabled } from "../../../lib/release-controls.mjs";
+import { isGlobalAdmin } from "../../../lib/access-control.mjs";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { createGelatoOrder } from "../../../lib/gelato";
@@ -8,6 +10,8 @@ const supabase = createClient(
 );
 
 export async function POST(req) {
+  if (!fulfillmentEnabled()) return NextResponse.json({error:"Bestellungen sind vorübergehend nicht verfügbar."}, {status:503});
+  if (!isGlobalAdmin(req)) return NextResponse.json({error:"Nicht autorisiert"}, {status:401});
   try {
     const body = await req.json();
     const { orderId } = body;
@@ -31,6 +35,8 @@ export async function POST(req) {
         { status: 404 }
       );
     }
+
+    if (order.payment_status !== "paid" || order.fulfillment_status !== "failed") return NextResponse.json({error:"Nur bezahlte fehlgeschlagene Bestellungen"}, {status:409});
 
     const { data: items, error: itemsError } = await supabase
       .from("order_items")
