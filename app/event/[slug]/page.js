@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import CardTemplatePicker from "../../components/CardTemplatePicker";
+import {CARD_TEMPLATE_OPTIONS,DEFAULT_CARD_TEMPLATE,cardTemplate,isCardTemplate,templateOrderDescription,safeDesignTitle} from "../../../lib/snapkey-templates.mjs";
 import { useParams, useSearchParams } from "next/navigation";
 import { supabase } from "../../../lib/supabase";
-import { GALLERY_PAGE_SIZE } from "../../../lib/gallery-media.mjs";
+import {siteImage} from "../../../lib/site-images.mjs";
 import {makeAlbumZipPart} from "../../../lib/album-zip.mjs";
 import {
   SIZE_OPTIONS,
@@ -50,7 +52,7 @@ const KEY_TYPES = {
   },
 };
 
-const DESIGN_OPTIONS = [
+const LEGACY_DESIGN_OPTIONS = [
   { id: "elegant", name: "Elegant", icon: "✨", text: "Zeitlos, ruhig und hochwertig" },
   { id: "natural", name: "Natürlich", icon: "🌿", text: "Warm, weich und organisch" },
   { id: "modern", name: "Modern", icon: "◐", text: "Klar, reduziert und frisch" },
@@ -59,6 +61,7 @@ const DESIGN_OPTIONS = [
   { id: "custom", name: "Eigenes Design", icon: "🎨", text: "Bild hochladen oder Idee beschreiben" },
 ];
 
+const DESIGN_OPTIONS = [...CARD_TEMPLATE_OPTIONS,...LEGACY_DESIGN_OPTIONS];
 const PACKAGE_OPTIONS = [10, 25, 50, 100];
 
 export default function EventPage() {
@@ -103,7 +106,11 @@ const [resendingAdminCode, setResendingAdminCode] = useState(false);
   const [selectedQuantity, setSelectedQuantity] = useState(25);
   const [customQuantity, setCustomQuantity] = useState("");
 
-  const [selectedDesign, setSelectedDesign] = useState("modern");
+  const [selectedDesign, setSelectedDesign] = useState(DEFAULT_CARD_TEMPLATE);
+  const [designTitle,setDesignTitle]=useState(null);
+  const [designDate,setDesignDate]=useState("");
+  const activeTemplate=cardTemplate(selectedDesign);
+  const needsCustomReference=selectedDesign==="custom"||Boolean(activeTemplate?.photoSlot);
   const [customDesignNote, setCustomDesignNote] = useState("");
   const [customDesignFile, setCustomDesignFile] = useState(null);
   const [wantsDesignConsulting, setWantsDesignConsulting] = useState(false);
@@ -123,8 +130,7 @@ const [resendingAdminCode, setResendingAdminCode] = useState(false);
 
   const [selectedYearFilter, setSelectedYearFilter] = useState("all");
   const [selectedMonthFilter, setSelectedMonthFilter] = useState("all");
-  const [visiblePhotoCount, setVisiblePhotoCount] = useState(GALLERY_PAGE_SIZE);
-  useEffect(() => { setVisiblePhotoCount(GALLERY_PAGE_SIZE); }, [slug, selectedYearFilter, selectedMonthFilter]);
+  const [galleryView,setGalleryView]=useState("grid");
 
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [selectedPhotoIndex, setSelectedPhotoIndex] = useState(0);
@@ -164,6 +170,7 @@ const [cartOpen, setCartOpen] = useState(false);
 
   useEffect(() => {
     if (!slug) return;
+    setDesignTitle(null);setDesignDate("");setCustomDesignFile(null);setCustomDesignNote("");setWantsDesignConsulting(false);
     setIsAuthenticated(false);
     setIsAdmin(false);
     setPhotos([]); setPhotoLikes([]); setPhotoComments([]);
@@ -791,9 +798,19 @@ async function handleResendAdminCode() {
     }
   }
 
+  function chooseDesign(next){
+    if(next!==selectedDesign){setCustomDesignFile(null);setCustomDesignNote("");setWantsDesignConsulting(false);}
+    setSelectedDesign(next);
+  }
+
   function getDesignVariantForOrder() {
     const selected = DESIGN_OPTIONS.find((item) => item.id === selectedDesign);
     const base = selected?.name || "Modern";
+    if(activeTemplate) {
+      const description=templateOrderDescription(selectedDesign,designTitle??eventData?.title,designDate);
+      if(!activeTemplate.photoSlot) return description;
+      return [description,customDesignNote.trim()?`Beschreibung: ${customDesignNote.trim()}`:null,customDesignFile?"Referenzbild beigefügt":null,wantsDesignConsulting?"Rücksprache gewünscht":null].filter(Boolean).join(" | ");
+    }
 
     if (selectedDesign !== "custom") {
       return base;
@@ -823,7 +840,7 @@ async function handleResendAdminCode() {
       notes.push(snapkeyOrderNote.trim());
     }
 
-    if (selectedDesign === "custom") {
+    if (needsCustomReference || activeTemplate) {
       notes.push(`Designwunsch: ${getDesignVariantForOrder()}`);
     }
 
@@ -864,6 +881,9 @@ async function handleResendAdminCode() {
         return;
       }
 
+      if(activeTemplate&&!safeDesignTitle(designTitle??eventData?.title)){alert("Bitte gib einen Aufdruck ein.");return;}
+      if(activeTemplate&&selectedKeyType!=="standard"){alert("Bitte wähle eine passende Variante für deinen Snapkey-Typ.");return;}
+      if(activeTemplate?.photoSlot&&!customDesignFile&&!customDesignNote.trim()){alert("Bitte lade ein Foto hoch oder beschreibe deine gewünschte Gestaltung.");return;}
       setSubmittingSnapkeyOrder(true);
 
       const orderPayload = {
@@ -884,7 +904,7 @@ async function handleResendAdminCode() {
 
       let orderBody=JSON.stringify(orderPayload);
       let headers={"Content-Type":"application/json"};
-      if(selectedDesign==="custom"&&customDesignFile){
+      if(needsCustomReference&&customDesignFile){
         orderBody=new FormData();
         orderBody.append("order",JSON.stringify(orderPayload));
         orderBody.append("reference",customDesignFile);
@@ -1274,7 +1294,7 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
 
           <div className="album-hero-visual">
             {coverPhoto?.signed_url ? (
-              <img src={coverPhoto.signed_url} alt="Album Cover" decoding="async" fetchPriority="high" />
+              <img src={coverPhoto.preview_url || coverPhoto.signed_url} alt="Album Cover" decoding="async" fetchPriority="high" />
             ) : (
               <div className="hero-placeholder">
                 <span>📸</span>
@@ -1356,13 +1376,13 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
                       <button
                         type="button"
                         key={key}
-                        onClick={() => setSelectedKeyType(key)}
+                        onClick={() => {setSelectedKeyType(key);if(key!=="standard"&&isCardTemplate(selectedDesign))chooseDesign("modern");if(key==="standard"&&!isCardTemplate(selectedDesign)&&selectedDesign!=="custom")chooseDesign(DEFAULT_CARD_TEMPLATE);}}
                         className={`snapkey-card ${selectedKeyType === key ? "selected" : ""} ${
                           item.featured ? "featured" : ""
                         }`}
                       >
                         <div className="snapkey-image">
-                          <img src={item.image} alt={item.name} />
+                          <img {...siteImage(item.image)} sizes="(max-width: 680px) 92vw, 30vw" loading="lazy" decoding="async" alt={item.name} />
                           <span>{item.label}</span>
                         </div>
 
@@ -1388,12 +1408,13 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
                 <section className="setup-section">
                   <div className="section-label">2. Design auswählen</div>
 
+                  {selectedKeyType==="standard" ? <CardTemplatePicker selected={selectedDesign} onSelect={chooseDesign} title={designTitle??safeDesignTitle(eventData?.title)} onTitle={setDesignTitle} date={designDate} onDate={setDesignDate}/> : <p>Mini- und Holz-Snapkeys erhalten eine vereinfachte Gestaltung. Das endgültige Format wird mit dem Motiv abgestimmt.</p>}
                   <div className="design-grid">
-                    {DESIGN_OPTIONS.map((design) => (
+                    {(selectedKeyType==="standard"?LEGACY_DESIGN_OPTIONS.filter(d=>d.id==="custom"):LEGACY_DESIGN_OPTIONS).map((design) => (
                       <button
                         type="button"
                         key={design.id}
-                        onClick={() => setSelectedDesign(design.id)}
+                        onClick={() => chooseDesign(design.id)}
                         className={`design-card ${selectedDesign === design.id ? "selected" : ""}`}
                       >
                         <span>{design.icon}</span>
@@ -1403,7 +1424,7 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
                     ))}
                   </div>
 
-                  {selectedDesign === "custom" && (
+                  {needsCustomReference && (
                     <div className="custom-design-box">
                       <div className="custom-design-upload">
                         <input
@@ -1709,7 +1730,7 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
         onClick={() => openLightbox(index)}
       >
         <img
-          src={photo.signed_url || undefined}
+          src={photo.preview_url || photo.signed_url || undefined}
           loading="lazy" decoding="async"
           alt={photo.caption || `Foto ${index + 1}`}
         />
@@ -1865,8 +1886,14 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
                 <div className="center-card">Noch keine Fotos in diesem Album.</div>
               ) : (
                 <>
-                <div className="masonry-grid">
-                  {filteredPhotos.slice(0, visiblePhotoCount).map((photo, index) => {
+                <div className="gallery-view-switch" aria-label="Galerieansicht"><button type="button" className="secondary-button" aria-pressed={galleryView==="grid"} onClick={()=>setGalleryView("grid")}>Raster · {filteredPhotos.length} Bilder</button><button type="button" className="secondary-button" aria-pressed={galleryView==="details"} onClick={()=>setGalleryView("details")}>Details & Kommentare</button></div>
+                {galleryView==="grid"?<div className="instant-grid" aria-label="Alle Fotos">
+                  {filteredPhotos.map((photo,index)=><button type="button" key={photo.id} className="instant-tile" onClick={()=>openLightbox(index)} aria-label={`Foto ${index+1} ansehen`}>
+                    {/\.(mp4|mov|webm|m4v)$/i.test(photo.file_name||"")?<span className="instant-video">▶ Video</span>:<img src={photo.preview_url||photo.signed_url||undefined} alt={photo.caption||`Foto ${index+1}`} width={480} height={480} loading={index<12?"eager":"lazy"} decoding="async" fetchPriority={index<6?"high":"auto"} onError={e=>{if(photo.preview_url&&photo.signed_url&&e.currentTarget.src!==photo.signed_url)e.currentTarget.src=photo.signed_url}}/>}
+                    {selectedPhotoIds.includes(String(photo.id))&&<span className="instant-selected">✓</span>}
+                  </button>)}
+                </div>:<div className="masonry-grid">
+                  {filteredPhotos.map((photo, index) => {
                     const likesForPhoto = getLikesForPhoto(photo.id);
                     const commentsForPhoto = getCommentsForPhoto(photo.id);
                     const likedByThisBrowser = isPhotoLikedByThisBrowser(photo.id);
@@ -1875,7 +1902,7 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
                     return (
                       <article key={photo.id} className={isSelected ? "photo-item selected" : "photo-item"}>
                         <img
-                          src={photo.signed_url || undefined}
+                          src={photo.preview_url || photo.signed_url || undefined}
                           loading="lazy" decoding="async"
                           width={400} height={300}
                           alt={photo.caption || photo.file_name || "Foto"}
@@ -1970,16 +1997,7 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
                       </article>
                     );
                   })}
-                </div>
-                {visiblePhotoCount < filteredPhotos.length && (
-                  <div className="gallery-more">
-                    <p>{Math.min(visiblePhotoCount, filteredPhotos.length)} von {filteredPhotos.length} Fotos</p>
-                    <button type="button" className="secondary-button"
-                      onClick={() => setVisiblePhotoCount(n => n + GALLERY_PAGE_SIZE)}>
-                      Weitere Fotos laden
-                    </button>
-                  </div>
-                )}
+                </div>}
                 </>
               )}
             </section>
@@ -2016,7 +2034,7 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
                     return (
                       <article key={photo.id} className="cart-photo-card">
                         <img
-                          src={photo.signed_url || undefined}
+                          src={photo.preview_url || photo.signed_url || undefined}
                           loading="lazy" decoding="async"
                           alt={photo.caption || photo.file_name || "Foto"}
                         />
@@ -2154,10 +2172,10 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
               </>
             )}
 
-            <img
+            {/\.(mp4|mov|webm|m4v)$/i.test(currentPhoto.file_name||"")?<video controls playsInline preload="metadata" src={currentPhoto.signed_url||undefined} style={{maxWidth:"100%",maxHeight:"75vh"}}/>:<img
               src={currentPhoto?.signed_url || ""}
               alt={currentPhoto.caption || currentPhoto.file_name || "Foto"}
-            />
+            />}
 
 <div className="lightbox-footer">
   <span>{selectedPhotoIndex + 1} / {filteredPhotos.length}</span>
@@ -3020,6 +3038,9 @@ function EventStyles() {
         margin-bottom: 26px;
       }
 
+      .gallery-view-switch{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 15px}.gallery-view-switch button{width:auto}.gallery-view-switch button[aria-pressed=true]{color:white;background:var(--accent);border-color:var(--accent)}
+      .instant-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;min-width:0}.instant-tile{position:relative;display:block;padding:0;border:0;border-radius:4px;overflow:hidden;aspect-ratio:1/1;min-width:0;background:#e8e1d8;cursor:zoom-in}.instant-tile img{width:100%;height:100%;display:block;object-fit:cover}.instant-video{display:grid;place-items:center;height:100%;font-size:12px;color:var(--accent)}.instant-selected{position:absolute;top:5px;right:5px;color:white;background:var(--accent);width:22px;height:22px;border-radius:50%;display:grid;place-items:center}.instant-tile:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
+      @media(min-width:680px){.instant-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}}@media(min-width:1050px){.instant-grid{grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}}
       .masonry-grid {
         column-count: 1;
         column-gap: 16px;
