@@ -6,7 +6,7 @@ export default async function CheckoutCancelPage({ searchParams }) {
   return (
     <main className="cancel-page">
       <style>{`
-        @import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap");
+
 
         :root {
           --bg: #faf8f5;
