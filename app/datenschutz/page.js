@@ -4,113 +4,34 @@ export const dynamic="force-dynamic";
 export default function Datenschutz() {
   const b=businessProfile();
   return (
-    <div className="min-h-screen bg-stone-50 px-6 py-12">
-      <div className="mx-auto max-w-2xl">
-        <h1 className="text-3xl font-semibold mb-6">Datenschutzerklärung</h1>
-
-        <p className="text-zinc-700 leading-7">
-          Der Schutz deiner persönlichen Daten ist uns sehr wichtig. Nachfolgend
-          informieren wir dich über die Verarbeitung personenbezogener Daten auf
-          dieser Website.
-        </p>
-
-        <h2 className="mt-6 text-xl font-semibold">1. Verantwortlicher</h2>
-        <p className="text-zinc-700 leading-7">
-          {b.configured?<>{b.name}<br/>{b.street}<br/>{b.city}<br/>{b.country}<br/>E-Mail: {b.email}</>:"Anbieterangaben sind in dieser Testumgebung nicht hinterlegt."}
-        </p>
-
-        <h2 className="mt-6 text-xl font-semibold">2. Zugriffsdaten</h2>
-        <p className="text-zinc-700 leading-7">
-          Beim Aufrufen dieser Website werden automatisch Informationen durch den
-          Browser übermittelt. Dazu gehören insbesondere IP-Adresse, Datum und
-          Uhrzeit der Anfrage, Browsertyp sowie Informationen zum verwendeten
-          Betriebssystem. Diese Daten werden ausschließlich zur technischen
-          Bereitstellung, Stabilität und Sicherheit der Website verarbeitet.
-        </p>
-
-        <h2 className="mt-6 text-xl font-semibold">3. Nutzung der Eventseiten</h2>
-        <p className="text-zinc-700 leading-7">
-          Wenn du eine Eventseite besuchst oder nutzt, werden die dafür
-          erforderlichen Daten verarbeitet, um Bilder, Inhalte und Funktionen der
-          Seite bereitzustellen.
-        </p>
-
-        <h2 className="mt-6 text-xl font-semibold">4. Hochladen von Bildern</h2>
-        <p className="text-zinc-700 leading-7">
-          Nutzer können freiwillig Bilder hochladen. Diese Bilder werden
-          gespeichert und innerhalb der jeweiligen Eventseite anderen berechtigten
-          Teilnehmern zugänglich gemacht. Bitte lade nur Inhalte hoch, für die du
-          die erforderlichen Rechte besitzt und deren Veröffentlichung zulässig ist.
-        </p>
-
-        <h2 className="mt-6 text-xl font-semibold">5. Speicherung über Supabase</h2>
-        <p className="text-zinc-700 leading-7">
-          Zur technischen Bereitstellung, Speicherung von Bildern, Eventdaten und
-          weiteren Inhalten verwenden wir Supabase als technischen
-          Infrastruktur- und Datenbankdienstleister.
-        </p>
-
-        <h2 className="mt-6 text-xl font-semibold">6. Bestellungen und Zahlungsabwicklung</h2>
-        <p className="text-zinc-700 leading-7">
-          Wenn du Bilder oder Produkte bestellst, verarbeiten wir die zur
-          Bestellabwicklung notwendigen personenbezogenen Daten, insbesondere
-          Name, E-Mail-Adresse, Lieferadresse, bestellte Produkte und
-          auftragsbezogene Informationen.
-        </p>
-        <p className="text-zinc-700 leading-7 mt-3">
-          Die Zahlungsabwicklung erfolgt über Stripe. Dabei können
-          personenbezogene Daten, insbesondere Zahlungs- und Transaktionsdaten,
-          an Stripe übermittelt und dort verarbeitet werden, soweit dies zur
-          Durchführung der Zahlung erforderlich ist.
-        </p>
-
-        <h2 className="mt-6 text-xl font-semibold">7. Druck und Versand über Gelato</h2>
-        <p className="text-zinc-700 leading-7">
-          Für die Produktion und gegebenenfalls den Versand bestellter Produkte
-          arbeiten wir mit Gelato zusammen. Hierfür können die zur
-          Auftragsausführung erforderlichen Daten, insbesondere Name,
-          Lieferadresse, Bestellinformationen und produktbezogene Inhalte, an
-          Gelato übermittelt werden.
-        </p>
-
-        <h2 className="mt-6 text-xl font-semibold">8. Weitergabe von Daten</h2>
-        <p className="text-zinc-700 leading-7">
-          Eine Weitergabe personenbezogener Daten erfolgt nur, soweit dies zur
-          Bereitstellung der Website, zur Zahlungsabwicklung, zur
-          Bestellabwicklung oder zur Vertragserfüllung erforderlich ist oder eine
-          gesetzliche Verpflichtung besteht.
-        </p>
-
-        <h2 className="mt-6 text-xl font-semibold">9. Speicherdauer</h2>
-        <p className="text-zinc-700 leading-7">
-          Personenbezogene Daten werden nur so lange gespeichert, wie dies für
-          die jeweiligen Zwecke erforderlich ist oder gesetzliche
-          Aufbewahrungspflichten bestehen. Für Eventalben gilt die gebuchte
-          Speicherzeit (30 Tage inklusive, freiwillig verlängerbar). Nach
-          Ablauf wird der Gästezugang geschlossen. Album-Admins können
-          ihre Originaldateien noch sieben Tage exportieren. Bei einer
-          ausdrücklich dauerhaften Aufbewahrung gelten die dafür vereinbarten
-          Speicherbedingungen.
-        </p>
-
-        <h2 className="mt-6 text-xl font-semibold">10. Widerruf von Verträgen</h2>
-        <p className="text-zinc-700 leading-7">Zur Bearbeitung eines Widerrufs speichern wir Name, Kontakt, Vertragsbezeichnung, Erklärung und Eingangszeit. Die Daten werden zur Vertragsabwicklung und zum Nachweis des Widerrufs verarbeitet; sie werden nicht für Werbung oder öffentlich sichtbar genutzt. Zur Eingangsbestätigung nutzen wir unseren E-Mail-Dienst Resend. Aufbewahrung erfolgt nach den einschlägigen gesetzlichen Pflichten.</p>
-        <h2 className="mt-6 text-xl font-semibold">11. Deine Rechte</h2>
-        <p className="text-zinc-700 leading-7">
-          Du hast das Recht auf Auskunft über die bei uns gespeicherten
-          personenbezogenen Daten sowie auf Berichtigung, Löschung,
-          Einschränkung der Verarbeitung und Herausgabe deiner Daten nach Maßgabe
-          der gesetzlichen Vorschriften. Außerdem hast du das Recht, dich bei
-          einer zuständigen Datenschutzaufsichtsbehörde zu beschweren.
-        </p>
-
-        <h2 className="mt-6 text-xl font-semibold">12. Kontakt</h2>
-        <p className="text-zinc-700 leading-7">
-          Bei Fragen zum Datenschutz kannst du dich jederzeit an uns wenden:
-          <br />
-          {b.email||"Kontakt wird vor Freischaltung hinterlegt."}
-        </p>
+    <main className="min-h-screen bg-stone-50 px-6 py-12">
+      <div className="mx-auto max-w-2xl space-y-4 text-zinc-700 leading-7">
+        <h1 className="text-3xl font-semibold text-zinc-900">Datenschutzerklärung</h1>
+        <p>Hier erklären wir, welche personenbezogenen Daten bei Snapkey verarbeitet werden und welche Rechte du hast.</p>
+        <h2 className="mt-6 text-xl font-semibold">1. Verantwortlicher und Kontakt</h2>
+        <p>{b.configured?<>{b.name}<br/>{b.street}<br/>{b.city}<br/>{b.country}<br/>E-Mail: <a href={"mailto:"+b.email}>{b.email}</a>{b.phoneConfigured&&<><br/>Telefon: <a href={b.phoneHref}>{b.phone}</a></>}</>:"Die Anbieterangaben sind noch nicht vollständig hinterlegt."}</p>
+        <h2 className="mt-6 text-xl font-semibold">2. Aufrufen der Website und Sicherheit</h2>
+        <p>Bei einem Besuch werden insbesondere IP-Adresse, Zeitpunkt, angeforderte Seiten, Browser- und Geräteinformationen verarbeitet, soweit sie technisch anfallen. Das dient der Bereitstellung, Stabilität, Fehleranalyse und Abwehr missbräuchlicher Zugriffe (Art. 6 Abs. 1 lit. f DSGVO; unser berechtigtes Interesse ist ein sicherer, funktionsfähiger Dienst). Dafür verwenden wir Vercel als Hosting-Dienst sowie Supabase als Datenbank- und Speicherdienst.</p>
+        <h2 className="mt-6 text-xl font-semibold">3. Zugang zum Album, Bilder und Beiträge</h2>
+        <p>Bei der Erstellung eines Albums verarbeiten wir deine Angaben zum Event, die Kontaktadresse des Gastgebers, Zugangsinformationen und Einstellungen. Beim Besuch eines Albums verarbeiten wir die für den Zugang erforderlichen Daten sowie die von Teilnehmenden freiwillig hochgeladenen Dateien und Beiträge (z. B. Kommentare und Reaktionen). Wir nutzen diese Daten, um das gebuchte oder gewünschte Album zu betreiben, berechtigten Teilnehmenden Zugang zu gewähren und Inhalte zu verwalten (Art. 6 Abs. 1 lit. b DSGVO, soweit dies zur Vertragserfüllung erforderlich ist; andernfalls Art. 6 Abs. 1 lit. f DSGVO, berechtigtes Interesse an der Bereitstellung des vom Gastgeber gewünschten Albums).</p>
+        <p>Wenn du Bilder anderer Personen hochlädst, gelten auch deren Persönlichkeits- und Datenschutzrechte. Lade nur Bilder und Videos hoch, zu deren Nutzung und Weitergabe du berechtigt bist. Wenn du selbst auf einer Aufnahme zu sehen bist, kannst du dich wegen einer Aufnahme oder eines Beitrags an den Album-Gastgeber oder an uns wenden. Wir prüfen dein Anliegen.</p>
+        <h2 className="mt-6 text-xl font-semibold">4. Cookies und Browserspeicher</h2>
+        <p>Für die Anmeldung werden technisch notwendige Sitzungscookies verwendet, die den Zugriff auf das jeweilige Album oder die Verwaltung absichern. Gästesitzungen laufen spätestens nach sieben Tagen, Admin-Sitzungen nach acht Stunden ab und können durch Abmeldung beendet werden. Lokale Daten für Bildauswahl und Reaktionen unterstützen die von dir angeforderten Funktionen; sie können über die Website-Dateneinstellungen des Browsers entfernt werden. Bestellkontakt- und Lieferadressen speichern wir nicht dauerhaft im lokalen Bestellformular. Der Schutz des Zugangs und die gewünschten Funktionen sind hierfür die Zwecke (Art. 6 Abs. 1 lit. b bzw. f DSGVO; soweit technisch unbedingt erforderlich § 25 Abs. 2 Nr. 2 TDDDG).</p>
+        <h2 className="mt-6 text-xl font-semibold">5. Bestellungen, Zahlungen und E-Mails</h2>
+        <p>Bei einer Bestellung oder Verlängerung benötigen wir je nach Leistung Bestellinformationen, Name, E-Mail, gegebenenfalls Telefonnummer und Lieferanschrift sowie Zahlungs- bzw. Transaktionsinformationen. Diese Daten werden zur Vertragsdurchführung, Abrechnung und Kommunikation verarbeitet (Art. 6 Abs. 1 lit. b DSGVO). Gesetzlich aufzubewahrende Bestell- und Zahlungsnachweise speichern wir aufgrund gesetzlicher Pflichten (Art. 6 Abs. 1 lit. c DSGVO).</p>
+        <p>Die Zahlungsabwicklung erfolgt über Stripe; wenn du PayPal als Zahlungsmethode wählst, ist auch PayPal an der Zahlungsabwicklung beteiligt. Diese Dienste verarbeiten die hierfür nötigen Daten nach ihren jeweiligen Datenschutzinformationen: <a className="underline" href="https://stripe.com/de/privacy">Stripe</a> und <a className="underline" href="https://www.paypal.com/de/legalhub/paypal/privacy-full">PayPal</a>. Für automatische Album-, Bestell- und Servicenachrichten verwenden wir Resend.</p>
+        <h2 className="mt-6 text-xl font-semibold">6. Individuelle Produkte, Druck und Versand</h2>
+        <p>Wenn du personalisierte Produkte oder Fotodrucke bestellst, verarbeiten wir die für Herstellung bzw. Versand erforderlichen Bestell- und Designinformationen, bei Fotodrucken die ausgewählten Motive sowie die notwendigen Lieferdaten. Bei Fotodruck und Versand kann Gelato beteiligt sein. Die Übermittlung erfolgt nur soweit für die konkret beauftragte Leistung erforderlich (Art. 6 Abs. 1 lit. b DSGVO).</p>
+        <h2 className="mt-6 text-xl font-semibold">7. Empfänger und Verarbeitung außerhalb der EU</h2>
+        <p>Wir setzen technische Dienstleister ein (Vercel, Supabase, Stripe, gegebenenfalls PayPal, Resend und Gelato). Unsere primäre Serverfunktions- und Datenbankregion liegt in Frankfurt. Dienstleister können im Rahmen ihrer Leistung auch außerhalb des Europäischen Wirtschaftsraums Daten verarbeiten oder Zugriff erhalten. Wo eine Übermittlung in ein Drittland stattfindet, muss sie die Voraussetzungen der Art. 44 ff. DSGVO erfüllen. Weitere Informationen zu den jeweils eingesetzten Übermittlungsgrundlagen und verfügbaren Garantien kannst du bei uns erfragen.</p>
+        <h2 className="mt-6 text-xl font-semibold">8. Speicherfristen</h2>
+        <p>Eventalben enthalten 30 Tage Speicherzeit ab Eventende bzw. späterer bezahlter Freischaltung. Die Zeit kann freiwillig verlängert werden. Nach Ablauf endet der Gästezugang. Als Gastgeber hast du noch sieben Tage für Export oder Verlängerung. Danach werden Albumdateien nach Maßgabe der Löschregeln entfernt; laufende Zahlungen oder offene Bestellungen können die Löschung vorübergehend verhindern. Für ausdrücklich dauerhaft aufbewahrte Bestandsalben gelten die vereinbarten Speicherbedingungen.</p>
+        <p>Bestell-, Zahlungs- und Widerrufsnachweise werden getrennt von Albumdateien gemäß den einschlägigen gesetzlichen Aufbewahrungspflichten bzw. solange aufbewahrt, wie dies zur Geltendmachung, Ausübung oder Verteidigung von Rechtsansprüchen erforderlich ist. Technische Daten und andere Anfragen werden nur so lange aufbewahrt, wie der jeweilige Zweck es erfordert.</p>
+        <h2 className="mt-6 text-xl font-semibold">9. Widerruf, Anfragen und deine Rechte</h2>
+        <p>Zur Bearbeitung von Widerrufen und Kontaktanfragen verarbeiten wir die angegebenen Kontakt- und Vertragsdaten, den Inhalt der Erklärung und die Eingangszeit. Die Daten dienen der Bearbeitung und Dokumentation (Art. 6 Abs. 1 lit. b und c DSGVO; bei sonstigen Anfragen lit. f). Zur Eingangsbestätigung nutzen wir Resend.</p>
+        <p>Du hast nach den Voraussetzungen der DSGVO das Recht auf Auskunft, Berichtigung, Löschung, Einschränkung der Verarbeitung und Datenübertragbarkeit. Beruht die Verarbeitung auf Art. 6 Abs. 1 lit. f DSGVO, kannst du aus Gründen, die sich aus deiner besonderen Situation ergeben, widersprechen. Eine Einwilligung kann mit Wirkung für die Zukunft widerrufen werden, sofern eine Verarbeitung auf Einwilligung beruht. Du kannst dich außerdem bei einer Datenschutzaufsichtsbehörde beschweren.</p>
+        <p>Wenn du Fragen hast oder Rechte wahrnehmen möchtest, schreib an {b.email?<a className="underline" href={"mailto:"+b.email}>{b.email}</a>:"unsere vor Veröffentlichung hinterlegte Kontaktadresse"}.</p>
       </div>
-    </div>
+    </main>
   );
 }
