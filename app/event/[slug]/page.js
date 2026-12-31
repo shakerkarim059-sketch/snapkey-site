@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import CardTemplatePicker from "../../components/CardTemplatePicker";
+import {CARD_TEMPLATE_OPTIONS,DEFAULT_CARD_TEMPLATE,cardTemplate,isCardTemplate,templateOrderDescription,safeDesignTitle} from "../../../lib/snapkey-templates.mjs";
 import { useParams, useSearchParams } from "next/navigation";
 import { supabase } from "../../../lib/supabase";
 import {siteImage} from "../../../lib/site-images.mjs";
@@ -50,7 +52,7 @@ const KEY_TYPES = {
   },
 };
 
-const DESIGN_OPTIONS = [
+const LEGACY_DESIGN_OPTIONS = [
   { id: "elegant", name: "Elegant", icon: "✨", text: "Zeitlos, ruhig und hochwertig" },
   { id: "natural", name: "Natürlich", icon: "🌿", text: "Warm, weich und organisch" },
   { id: "modern", name: "Modern", icon: "◐", text: "Klar, reduziert und frisch" },
@@ -59,6 +61,7 @@ const DESIGN_OPTIONS = [
   { id: "custom", name: "Eigenes Design", icon: "🎨", text: "Bild hochladen oder Idee beschreiben" },
 ];
 
+const DESIGN_OPTIONS = [...CARD_TEMPLATE_OPTIONS,...LEGACY_DESIGN_OPTIONS];
 const PACKAGE_OPTIONS = [10, 25, 50, 100];
 
 export default function EventPage() {
@@ -103,7 +106,11 @@ const [resendingAdminCode, setResendingAdminCode] = useState(false);
   const [selectedQuantity, setSelectedQuantity] = useState(25);
   const [customQuantity, setCustomQuantity] = useState("");
 
-  const [selectedDesign, setSelectedDesign] = useState("modern");
+  const [selectedDesign, setSelectedDesign] = useState(DEFAULT_CARD_TEMPLATE);
+  const [designTitle,setDesignTitle]=useState(null);
+  const [designDate,setDesignDate]=useState("");
+  const activeTemplate=cardTemplate(selectedDesign);
+  const needsCustomReference=selectedDesign==="custom"||Boolean(activeTemplate?.photoSlot);
   const [customDesignNote, setCustomDesignNote] = useState("");
   const [customDesignFile, setCustomDesignFile] = useState(null);
   const [wantsDesignConsulting, setWantsDesignConsulting] = useState(false);
@@ -152,7 +159,6 @@ const [cartOpen, setCartOpen] = useState(false);
   const [snapkeyCountry, setSnapkeyCountry] = useState("Deutschland");
   const [snapkeyOrderNote, setSnapkeyOrderNote] = useState("");
   const [submittingSnapkeyOrder, setSubmittingSnapkeyOrder] = useState(false);
-  const [snapkeyOrderFormLoaded, setSnapkeyOrderFormLoaded] = useState(false);
 
   const fileInputRef = useRef(null);
   const cameraInputRef = useRef(null);
@@ -164,93 +170,30 @@ const [cartOpen, setCartOpen] = useState(false);
 
   useEffect(() => {
     if (!slug) return;
+    setDesignTitle(null);setDesignDate("");setCustomDesignFile(null);setCustomDesignNote("");setWantsDesignConsulting(false);
     setIsAuthenticated(false);
     setIsAdmin(false);
     setPhotos([]); setPhotoLikes([]); setPhotoComments([]);
     fetchEventBySlug();
   }, [slug]);
 
+  // The delivery form must not leave names, contact details, addresses or
+  // custom design notes in persistent browser storage. Clear the legacy form
+  // cache and keep new entries only in component state until order submission.
   useEffect(() => {
-  if (!eventData?.id || typeof window === "undefined") return;
-
-  try {
-    const raw = window.localStorage.getItem(LOCAL_SNAPKEY_ORDER_FORM_KEY);
-    const storedMap = raw ? JSON.parse(raw) : {};
-    const saved = storedMap[String(eventData.id)];
-
-    if (!saved) return;
-
-    setSnapkeyCustomerName(saved.snapkeyCustomerName || "");
-    setSnapkeyCustomerEmail(saved.snapkeyCustomerEmail || "");
-    setSnapkeyCustomerPhone(saved.snapkeyCustomerPhone || "");
-    setSnapkeyStreet(saved.snapkeyStreet || "");
-    setSnapkeyPostalCode(saved.snapkeyPostalCode || "");
-    setSnapkeyCity(saved.snapkeyCity || "");
-    setSnapkeyCountry(saved.snapkeyCountry || "Deutschland");
-    setSnapkeyOrderNote(saved.snapkeyOrderNote || "");
-    setSelectedKeyType(saved.selectedKeyType || "standard");
-    setSelectedQuantity(saved.selectedQuantity || 25);
-    setCustomQuantity(saved.customQuantity || "");
-    setSelectedDesign(saved.selectedDesign || "modern");
-    setCustomDesignNote(saved.customDesignNote || "");
-    setWantsDesignConsulting(Boolean(saved.wantsDesignConsulting));
- } catch (error) {
-  console.error("Snapkey-Bestelldaten konnten nicht geladen werden:", error);
-}
-
-setSnapkeyOrderFormLoaded(true);
-}, [eventData?.id]);
-
-useEffect(() => {
-  if (!eventData?.id || typeof window === "undefined") return;
-  if (!snapkeyOrderFormLoaded) return;
-
-  try {
-    const raw = window.localStorage.getItem(LOCAL_SNAPKEY_ORDER_FORM_KEY);
-    const storedMap = raw ? JSON.parse(raw) : {};
-
-    storedMap[String(eventData.id)] = {
-      snapkeyCustomerName,
-      snapkeyCustomerEmail,
-      snapkeyCustomerPhone,
-      snapkeyStreet,
-      snapkeyPostalCode,
-      snapkeyCity,
-      snapkeyCountry,
-      snapkeyOrderNote,
-      selectedKeyType,
-      selectedQuantity,
-      customQuantity,
-      selectedDesign,
-      customDesignNote,
-      wantsDesignConsulting,
-    };
-
-    window.localStorage.setItem(
-      LOCAL_SNAPKEY_ORDER_FORM_KEY,
-      JSON.stringify(storedMap)
-    );
-  } catch (error) {
-    console.error("Snapkey-Bestelldaten konnten nicht gespeichert werden:", error);
-  }
-}, [
-  eventData?.id,
-  snapkeyCustomerName,
-  snapkeyCustomerEmail,
-  snapkeyCustomerPhone,
-  snapkeyStreet,
-  snapkeyPostalCode,
-  snapkeyCity,
-  snapkeyCountry,
-  snapkeyOrderNote,
-  selectedKeyType,
-  selectedQuantity,
-  customQuantity,
-  selectedDesign,
-  customDesignNote,
-  wantsDesignConsulting,
-  snapkeyOrderFormLoaded,
-]);
+    if (typeof window !== "undefined") {
+      try { window.localStorage.removeItem(LOCAL_SNAPKEY_ORDER_FORM_KEY); } catch {}
+    }
+    setSnapkeyCustomerName("");
+    setSnapkeyCustomerEmail("");
+    setSnapkeyCustomerPhone("");
+    setSnapkeyStreet("");
+    setSnapkeyPostalCode("");
+    setSnapkeyCity("");
+    setSnapkeyCountry("Deutschland");
+    setSnapkeyOrderNote("");
+    setCustomDesignNote("");
+  }, [slug]);
 
 useEffect(() => {
   if (!eventData?.id || typeof window === "undefined") return;
@@ -855,9 +798,19 @@ async function handleResendAdminCode() {
     }
   }
 
+  function chooseDesign(next){
+    if(next!==selectedDesign){setCustomDesignFile(null);setCustomDesignNote("");setWantsDesignConsulting(false);}
+    setSelectedDesign(next);
+  }
+
   function getDesignVariantForOrder() {
     const selected = DESIGN_OPTIONS.find((item) => item.id === selectedDesign);
     const base = selected?.name || "Modern";
+    if(activeTemplate) {
+      const description=templateOrderDescription(selectedDesign,designTitle??eventData?.title,designDate);
+      if(!activeTemplate.photoSlot) return description;
+      return [description,customDesignNote.trim()?`Beschreibung: ${customDesignNote.trim()}`:null,customDesignFile?"Referenzbild beigefügt":null,wantsDesignConsulting?"Rücksprache gewünscht":null].filter(Boolean).join(" | ");
+    }
 
     if (selectedDesign !== "custom") {
       return base;
@@ -887,7 +840,7 @@ async function handleResendAdminCode() {
       notes.push(snapkeyOrderNote.trim());
     }
 
-    if (selectedDesign === "custom") {
+    if (needsCustomReference || activeTemplate) {
       notes.push(`Designwunsch: ${getDesignVariantForOrder()}`);
     }
 
@@ -928,6 +881,9 @@ async function handleResendAdminCode() {
         return;
       }
 
+      if(activeTemplate&&!safeDesignTitle(designTitle??eventData?.title)){alert("Bitte gib einen Aufdruck ein.");return;}
+      if(activeTemplate&&selectedKeyType!=="standard"){alert("Bitte wähle eine passende Variante für deinen Snapkey-Typ.");return;}
+      if(activeTemplate?.photoSlot&&!customDesignFile&&!customDesignNote.trim()){alert("Bitte lade ein Foto hoch oder beschreibe deine gewünschte Gestaltung.");return;}
       setSubmittingSnapkeyOrder(true);
 
       const orderPayload = {
@@ -948,7 +904,7 @@ async function handleResendAdminCode() {
 
       let orderBody=JSON.stringify(orderPayload);
       let headers={"Content-Type":"application/json"};
-      if(selectedDesign==="custom"&&customDesignFile){
+      if(needsCustomReference&&customDesignFile){
         orderBody=new FormData();
         orderBody.append("order",JSON.stringify(orderPayload));
         orderBody.append("reference",customDesignFile);
@@ -1420,7 +1376,7 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
                       <button
                         type="button"
                         key={key}
-                        onClick={() => setSelectedKeyType(key)}
+                        onClick={() => {setSelectedKeyType(key);if(key!=="standard"&&isCardTemplate(selectedDesign))chooseDesign("modern");if(key==="standard"&&!isCardTemplate(selectedDesign)&&selectedDesign!=="custom")chooseDesign(DEFAULT_CARD_TEMPLATE);}}
                         className={`snapkey-card ${selectedKeyType === key ? "selected" : ""} ${
                           item.featured ? "featured" : ""
                         }`}
@@ -1452,12 +1408,13 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
                 <section className="setup-section">
                   <div className="section-label">2. Design auswählen</div>
 
+                  {selectedKeyType==="standard" ? <CardTemplatePicker selected={selectedDesign} onSelect={chooseDesign} title={designTitle??safeDesignTitle(eventData?.title)} onTitle={setDesignTitle} date={designDate} onDate={setDesignDate}/> : <p>Mini- und Holz-Snapkeys erhalten eine vereinfachte Gestaltung. Das endgültige Format wird mit dem Motiv abgestimmt.</p>}
                   <div className="design-grid">
-                    {DESIGN_OPTIONS.map((design) => (
+                    {(selectedKeyType==="standard"?LEGACY_DESIGN_OPTIONS.filter(d=>d.id==="custom"):LEGACY_DESIGN_OPTIONS).map((design) => (
                       <button
                         type="button"
                         key={design.id}
-                        onClick={() => setSelectedDesign(design.id)}
+                        onClick={() => chooseDesign(design.id)}
                         className={`design-card ${selectedDesign === design.id ? "selected" : ""}`}
                       >
                         <span>{design.icon}</span>
@@ -1467,7 +1424,7 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
                     ))}
                   </div>
 
-                  {selectedDesign === "custom" && (
+                  {needsCustomReference && (
                     <div className="custom-design-box">
                       <div className="custom-design-upload">
                         <input
@@ -2249,7 +2206,7 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
 function EventStyles() {
   return (
     <style jsx global>{`
-      @import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap");
+
 
       :root {
         --bg: #faf8f5;

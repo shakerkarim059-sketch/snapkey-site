@@ -316,7 +316,7 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
   return (
     <main className="admin-page">
       <style jsx global>{`
-        @import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap");
+
 
         * {
           box-sizing: border-box;
