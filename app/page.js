@@ -78,43 +78,13 @@ const features = [
   { icon: "👨‍👩‍👧‍👦", text: "Für jede Gruppe" },
 ];
 
-const testimonials = [
-  {
-    quote:
-      "Wir hatten am nächsten Morgen so viele schöne Momente gesammelt, die wir selbst gar nicht mitbekommen hätten.",
-    name: "Anna & Tobias M.",
-    event: "Hochzeit mit 120 Gästen",
-  },
-  {
-    quote:
-      "Für unsere Gäste war es super einfach. Kein Erklären, keine App — einfach öffnen und Bilder hochladen.",
-    name: "Markus K.",
-    event: "50. Geburtstag",
-  },
-  {
-    quote:
-      "Endlich hatten wir alle Urlaubsbilder an einem Ort statt in zehn verschiedenen Chats.",
-    name: "Familie Schneider",
-    event: "Gemeinsamer Sommerurlaub",
-  },
-  {
-    quote:
-      "Besonders schön waren die spontanen Videos von Freunden und Familie. Das fühlt sich viel persönlicher an.",
-    name: "Julia W.",
-    event: "Taufe unserer Tochter",
-  },
-  {
-    quote:
-      "Die Snapkeys lagen auf den Tischen und wurden wirklich genutzt. Genau so hatten wir uns das vorgestellt.",
-    name: "Andreas B.",
-    event: "Firmenfeier",
-  },
-  {
-    quote:
-      "Schick, unkompliziert und endlich nicht mehr überall einzelne Bilder zusammensuchen.",
-    name: "Claudia S.",
-    event: "Familientreffen",
-  },
+const useCases = [
+  { name: "Hochzeit", detail: "Legt Snapkeys auf die Tische: Gäste können ihre eigenen Aufnahmen gemeinsam sammeln." },
+  { name: "Geburtstag", detail: "Ein gemeinsames Album für spontane Erinnerungen von Familie und Freunden." },
+  { name: "Urlaub", detail: "Teilt eure Urlaubsaufnahmen an einem Ort statt in mehreren Chats." },
+  { name: "Taufe", detail: "Sammelt die Fotos der Familie in einem zugangsgeschützten Album." },
+  { name: "Firmenfeier", detail: "Ermöglicht berechtigten Teilnehmenden, ihre Bilder zu einem Event beizutragen." },
+  { name: "Familientreffen", detail: "Sammelt die Perspektiven eurer Familie und sichert die Originalbilder als ZIP." },
 ];
 
 const faqs = [
@@ -141,7 +111,7 @@ const faqs = [
   {
     question: "Kann ich mein Album verlängern?",
     answer:
-      "Ja. Als Gastgeber kannst du jeweils weitere 30 Tage für 4,99 € buchen. Es ist eine einmalige Zahlung, kein Abo und keine automatische Abbuchung. Vor Ablauf wirst du per E-Mail erinnert.",
+      "Ja. Als Gastgeber kannst du jeweils weitere 30 Tage für 4,99 € buchen. Es ist eine einmalige Zahlung, kein Abo und keine automatische Abbuchung. Sieben Tage vor Ablauf erhältst du eine Erinnerung per E-Mail.",
   },
   {
     question: "Kann ich alle Fotos und Videos herunterladen?",
@@ -151,7 +121,7 @@ const faqs = [
   {
     question: "Was passiert, wenn das Album abläuft?",
     answer:
-      "Der Zugang für Gäste endet nach der gebuchten Speicherzeit. Als Gastgeber hast du noch sieben Tage, um alle Originale herunterzuladen oder das Album erneut um 30 Tage zu verlängern. Danach ist der Albumzugriff geschlossen.",
+      "Der Zugang für Gäste endet nach der gebuchten Speicherzeit. Als Gastgeber hast du noch sieben Tage, um alle Originale herunterzuladen oder das Album erneut um 30 Tage zu verlängern. Nach Ende der Kulanzfrist werden die Albumdateien gelöscht, sofern keine laufende Verlängerung oder offene Bestellung entgegensteht.",
   },
 ];
 
@@ -215,7 +185,7 @@ export default function HomePage() {
   return (
     <main className="snap-page">
       <style jsx global>{`
-        @import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap");
+
 
         :root {
           --bg: #faf8f5;
@@ -1392,7 +1362,7 @@ export default function HomePage() {
   </a>
 
   <a href="#reviews" className="nav-link">
-    Bewertungen
+    Ideen für Events
   </a>
 
   <a href="#faq" className="nav-link">
@@ -1454,8 +1424,8 @@ export default function HomePage() {
 
               <div className="hero-float hero-float-1">
                 <div className="hero-float-icon">📸</div>
-                <div className="hero-float-text">247 Fotos</div>
-                <div className="hero-float-sub">von 86 Gästen</div>
+                <div className="hero-float-text">Alle Fotos</div>
+                <div className="hero-float-sub">in einem Album</div>
               </div>
 
               <div className="hero-float hero-float-2">
@@ -1632,22 +1602,20 @@ Snapkey sammelt die Fotos und Videos aller Beteiligten automatisch in einem geme
       <section className="section" id="reviews" ref={reviewsRef}>
         <div className="container">
           <div className="section-header">
-            <div className="section-eyebrow">Bewertungen</div>
+            <div className="section-eyebrow">Anwendungsbeispiele</div>
           <h2 className="section-title">
-  Das sagen unsere Nutzer
+  So könnt ihr Snapkey nutzen
 </h2>
 
           </div>
 
           <div className={`reviews-wrapper ${reviewsInView ? "visible" : ""}`}>
             <div className="reviews-grid">
-              {testimonials.map((review) => (
+              {useCases.map((review) => (
                 <article className="review-card" key={review.name}>
-                  <div className="review-stars" aria-label="5 von 5 Sternen">★★★★★</div>
-                  <p className="review-quote">„{review.quote}”</p>
+                  <p className="review-quote">{review.detail}</p>
                   <div className="review-author">
                     <strong>{review.name}</strong>
-                    {review.event}
                   </div>
                 </article>
               ))}
