@@ -1,0 +1,25 @@
+name: Import verified order alert release
+on:
+  push:
+    branches: [snapkey-order-alerts]
+    paths: [.github/workflows/order-alert-import.yml]
+permissions:
+  contents: write
+jobs:
+  import:
+    if: github.ref == 'refs/heads/snapkey-order-alerts'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify and apply source files
+        run: |
+          set -euo pipefail
+          echo '3cb6c65b9d6d216229249f51c3e05e77a1d496e0f7ccf8facd0549c4750db035  snapkey-order-alert-import.tar.gz' | sha256sum -c -
+          tar -tzf snapkey-order-alert-import.tar.gz
+          tar -xzf snapkey-order-alert-import.tar.gz
+          git rm snapkey-order-alert-import.tar.gz
+          git add .env.example app/admin/bestellungen/page.js app/admin/page.js app/api/admin-order-alerts/route.js app/api/retention-reminders/route.js lib/order-alerts.mjs lib/order-alerts.test.mjs lib/payment-receipt.mjs lib/release-controls.mjs scripts/test-admin-order-alert-api.mjs supabase/migrations/20261231_order_alerts.sql
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Apply verified order alert release'
+          git push origin HEAD:refs/heads/snapkey-order-alerts
