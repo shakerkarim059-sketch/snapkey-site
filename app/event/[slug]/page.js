@@ -1276,6 +1276,7 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
 <button type="button" onClick={handleShareAlbum} className="secondary-button">
   🔗 Album teilen
 </button>
+{isAdmin && <a className="secondary-button" href={"/api/event-qr?slug="+encodeURIComponent(slug)}>QR-Code herunterladen</a>}
 
 <button type="button" onClick={scrollToGallery} className="secondary-button">
   Galerie ansehen
