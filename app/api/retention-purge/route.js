@@ -9,7 +9,7 @@ const db=createClient(process.env.NEXT_PUBLIC_SUPABASE_URL,process.env.SUPABASE_
 const result=(body,status=200)=>NextResponse.json(body,{status,headers:{"Cache-Control":"no-store"}});
 function authorized(req){const secret=process.env.CRON_SECRET||process.env.SNAPKEY_CRON_SECRET||"";return secret.length>=32&&timingSafeEqual(createHash("sha256").update(req.headers.get("authorization")||"").digest(),createHash("sha256").update("Bearer "+secret).digest())}
 const safeId=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
-const safeFile=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\.[a-z0-9]{1,8}$/i;
+const safeFile=/^(?:preview-)?[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\.[a-z0-9]{1,8}$/i;
 const batch=100;
 export async function GET(req){
  if(!authorized(req))return result({error:"Nicht autorisiert."},401);
