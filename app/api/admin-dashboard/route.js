@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import crypto from "crypto";
 import {openAlbumCode} from "../../../lib/album-codes.mjs";
+import {withAdminPhotoStats} from "../../../lib/admin-photo-stats.mjs";
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL,
@@ -103,8 +104,10 @@ export async function GET(request) {
       );
     }
 
+    const eventsWithPhotoStats = await withAdminPhotoStats(supabase, events || []);
+
     return NextResponse.json({
-      events: (events||[]).map(({admin_password,access_password,...event})=>({
+      events: eventsWithPhotoStats.map(({admin_password,access_password,...event})=>({
         ...event,access_password:openAlbumCode(access_password,event.slug,"guest"),
       })),
       failedOrders: failedOrders || [],
