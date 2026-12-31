@@ -45,7 +45,7 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`
   return (
     <main className="success-page">
       <style>{`
-        @import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap");
+
 
         :root {
           --bg: #faf8f5;
