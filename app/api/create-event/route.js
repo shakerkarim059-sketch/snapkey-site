@@ -4,6 +4,7 @@ import { createClient } from "@supabase/supabase-js";
 import {sealAlbumCode,normalizeCode,codesEqual,escapeHtml} from "../../../lib/album-codes.mjs";
 import {consumeRateLimit} from "../../../lib/rate-limit.mjs";
 import {randomUUID} from "node:crypto";
+import {setEventSession} from "../../../lib/event-session.mjs";
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL,
@@ -26,6 +27,7 @@ function generateSlug(text) {
 export async function POST(request) {
   if (!commerceEnabled()) return NextResponse.json({error:"Bestellungen sind vorübergehend nicht verfügbar."}, {status:503});
   try {
+    if (!process.env.SESSION_SECRET) throw new Error("Missing session secret");
     const body = await request.json();
 
     const {
@@ -241,11 +243,15 @@ export async function POST(request) {
       console.error("Album email failed");
     }
 
-    return NextResponse.json({
+    const response = NextResponse.json({
       success: true,
       event: data,
       emailAccepted,
     });
+    // The insert is authoritative: bind the new admin session to this exact
+    // album only. No submitted slug, ID, or role is trusted.
+    if (!setEventSession(response, data, "admin")) throw new Error("Could not establish new album session");
+    return response;
   } catch (error) {
     console.error("Create event API failed");
     return NextResponse.json(

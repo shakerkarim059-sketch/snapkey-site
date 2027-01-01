@@ -27,7 +27,9 @@ export default function CreateEventPage() {
 
     setCreating(true);
 
+    try {
     const response = await fetch("/api/create-event", {
+      credentials: "same-origin",
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -52,8 +54,11 @@ export default function CreateEventPage() {
       return;
     }
 
-    if(result.emailAccepted===false)alert("Dein Album wurde erstellt. Die Bestätigungsmail konnte nicht sicher versendet werden. Bitte bewahre deine Zugangscodes auf; die Einrichtung kann trotzdem weitergehen.");
-    router.push(`/event/${result.event.slug}?setup=true`);
+    router.push(`/event/${encodeURIComponent(result.event.slug)}?setup=true${result.emailAccepted===false?"&mail=unconfirmed":""}`);
+    } catch {
+      alert("Verbindung unterbrochen. Bitte prüfe, ob dein Album erstellt wurde, bevor du es erneut versuchst.");
+      setCreating(false);
+    }
   }
 
   return (
