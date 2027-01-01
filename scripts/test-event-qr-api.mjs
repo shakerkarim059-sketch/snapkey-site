@@ -6,10 +6,10 @@ import {signToken} from "../lib/access-control.mjs";
 import {eventLinkToken,eventNfcUrl} from "../lib/event-link.mjs";
 import jsQR from "jsqr";
 import sharp from "sharp";
-const apiPort=41231,appPort=41232,origin="http://127.0.0.1:"+appPort;
+const apiPort=Number(process.env.SNAPKEY_TEST_API_PORT||41231),appPort=Number(process.env.SNAPKEY_TEST_APP_PORT||41232),origin="http://127.0.0.1:"+appPort;
 const id="e0fe1051-49f6-483c-a0ef-51cf7e82098f",other="b9041900-72ef-49e3-942d-a66bcad95294",orderId="be37bed7-ec17-4111-badc-3f491642aa56";
 const secret="synthetic-test-secret",slug="test-event-"+id;
-const orders=[{id:orderId,event_id:id,design_variant:"Karten-Vorlage | Signature / Botanical Signature [botanical-signature] | Aufdruck: Test Event | Datum: 12.07.2027",key_type:"standard",quantity:25,created_at:"2027-01-01",design_reference_path:null,payment_status:"paid"},{id:other,event_id:other,key_type:"basic",quantity:10,payment_status:"pending"}];
+const orders=[{id:orderId,event_id:id,design_variant:"Karten-Vorlage | Signature / Botanical Signature [botanical-signature] | Aufdruck: Test Event | Datum: 12.07.2027",key_type:"standard",quantity:25,unit_price:290,cart_items:null,created_at:"2027-01-01",design_reference_path:null,payment_status:"paid"},{id:other,event_id:other,key_type:"basic",quantity:10,unit_price:190,cart_items:null,payment_status:"pending"}];
 const events=[{id,slug,setup_completed:true}];
 const rest=createServer((req,res)=>{
  const url=new URL(req.url,"http://127.0.0.1");
@@ -54,6 +54,13 @@ try{
  assert.equal(await decode(await get(route+"&format=card-back",cookie("super_admin"))),link);
  assert.equal((await get("/api/admin-snapkey-designs?id="+other+"&format=qr",cookie("super_admin"))).status,404);
  assert.equal((await get(route+"&format=qr",cookie("guest"))).status,401);
+ orders[0].quantity=67;orders[0].cart_items=[{keyType:"basic",quantity:50,unitPrice:190},{keyType:"standard",quantity:10,unitPrice:290},{keyType:"premium",quantity:7,unitPrice:790}];
+ const mixed=await (await get("/api/admin-snapkey-designs",cookie("super_admin"))).json();
+ assert.equal(mixed.orders[0].items.length,3);assert.equal(mixed.orders[0].hasCardBack,true);assert.equal(mixed.orders[0].nfcUrl,link);
+ assert.equal(await decode(await get(route+"&format=card-back",cookie("super_admin"))),link);
+ orders[0].key_type="basic";orders[0].quantity=57;orders[0].unit_price=190;orders[0].cart_items=[{keyType:"basic",quantity:50,unitPrice:190},{keyType:"premium",quantity:7,unitPrice:790}];
+ assert.equal((await get(route+"&format=card-back",cookie("super_admin"))).status,404);
+ assert.equal(await decode(await get(route+"&format=qr",cookie("super_admin"))),link);
  console.log("PASS: QR redirect, no session creation, missing event, caller roles, order payment, exact NFC/QR payload and card back");
 }finally{
  app.kill();rest.close();

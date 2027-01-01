@@ -1,6 +1,7 @@
 import {NextResponse} from "next/server";
 import {createClient} from "@supabase/supabase-js";
 import {isGlobalAdmin} from "../../../lib/access-control.mjs";
+import {snapkeyOrderItems} from "../../../lib/snapkey-pricing.mjs";
 import {eventNfcUrl} from "../../../lib/event-link.mjs";
 import {eventQrSvg,cardBackWithQr,orderCardTemplate} from "../../../lib/event-qr.mjs";
 import {DESIGN_BUCKET,designPath} from "../../../lib/design-reference.mjs";
@@ -9,11 +10,11 @@ export async function GET(request){
  if(!isGlobalAdmin(request))return NextResponse.json({error:"Nicht autorisiert."},{status:401});
  const id=request.nextUrl.searchParams.get("id"),headers={"Cache-Control":"private, no-store"};
  if(!id){
-  const {data,error}=await db.from("snapkey_orders").select("id,event_id,design_variant,key_type,quantity,created_at,design_reference_path").eq("payment_status","paid").order("created_at",{ascending:false}).limit(100);
+  const {data,error}=await db.from("snapkey_orders").select("id,event_id,design_variant,key_type,quantity,unit_price,cart_items,created_at,design_reference_path").eq("payment_status","paid").order("created_at",{ascending:false}).limit(100);
   if(error)return NextResponse.json({error:"Designs konnten nicht geladen werden."},{status:500,headers});
-  return NextResponse.json({orders:(data||[]).map(({design_reference_path,...row})=>({...row,hasReference:!!design_reference_path,nfcUrl:eventNfcUrl(row.event_id),hasCardBack:row.key_type==="standard"&&!!orderCardTemplate(row.design_variant)}))},{headers});
+  return NextResponse.json({orders:(data||[]).map(({design_reference_path,...row})=>({...row,hasReference:!!design_reference_path,nfcUrl:eventNfcUrl(row.event_id),items:snapkeyOrderItems(row),hasCardBack:snapkeyOrderItems(row).some(i=>i.keyType==="standard")&&!!orderCardTemplate(row.design_variant)}))},{headers});
  }
- const {data,error}=await db.from("snapkey_orders").select("id,event_id,key_type,design_variant,design_reference_path").eq("id",id).eq("payment_status","paid").maybeSingle();
+ const {data,error}=await db.from("snapkey_orders").select("id,event_id,key_type,quantity,unit_price,cart_items,design_variant,design_reference_path").eq("id",id).eq("payment_status","paid").maybeSingle();
  if(error||!data)return NextResponse.json({error:"Bezahlte Bestellung nicht gefunden."},{status:404,headers});
  const format=request.nextUrl.searchParams.get("format");
  if(format==="qr"||format==="card-back"){
@@ -23,7 +24,7 @@ export async function GET(request){
   try{
    let svg;
    if(format==="qr")svg=eventQrSvg(event.id);
-   else if(data.key_type==="standard"&&template){
+   else if(snapkeyOrderItems(data).some(i=>i.keyType==="standard")&&template){
     const date=data.design_variant.match(/\| Datum: (\d{2})\.(\d{2})\.(\d{4})$/);
     svg=cardBackWithQr(template.templateId,event.id,undefined,date?date[3]+"-"+date[2]+"-"+date[1]:"");
    }

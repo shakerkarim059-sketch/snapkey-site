@@ -19,7 +19,7 @@ const LOCAL_LIKE_STORAGE_KEY = "family-photo-liked-map";
 const LOCAL_SELECTED_PHOTOS_KEY = "snapkey-selected-photos-map";
 const LOCAL_SNAPKEY_ORDER_FORM_KEY = "snapkey-order-form-map";
 
-import { EVENT_FEE_CENTS, SNAPKEY_TYPES, snapkeyPrice, euro } from "../../../lib/snapkey-pricing.mjs";
+import { EVENT_FEE_CENTS, SNAPKEY_TYPES, snapkeyCartPrice, snapkeyMinimums, cartMinimumViolations, euro } from "../../../lib/snapkey-pricing.mjs";
 
 
 const KEY_TYPES = {
@@ -62,8 +62,8 @@ const LEGACY_DESIGN_OPTIONS = [
   { id: "custom", name: "Eigenes Design", icon: "🎨", text: "Bild hochladen oder Idee beschreiben" },
 ];
 
+const MOQ=snapkeyMinimums();
 const DESIGN_OPTIONS = [...CARD_TEMPLATE_OPTIONS,...LEGACY_DESIGN_OPTIONS];
-const PACKAGE_OPTIONS = [10, 25, 50, 100];
 
 export default function EventPage() {
   const params = useParams();
@@ -103,9 +103,8 @@ const [resendingAdminCode, setResendingAdminCode] = useState(false);
   const [likingPhotoId, setLikingPhotoId] = useState(null);
   const [submittingCommentPhotoId, setSubmittingCommentPhotoId] = useState(null);
 
-  const [selectedKeyType, setSelectedKeyType] = useState("standard");
-  const [selectedQuantity, setSelectedQuantity] = useState(25);
-  const [customQuantity, setCustomQuantity] = useState("");
+  const [quantities,setQuantities]=useState({basic:0,standard:25,premium:0});
+  const hasCards=Number(quantities.standard)>0;
 
   const [selectedDesign, setSelectedDesign] = useState(DEFAULT_CARD_TEMPLATE);
   const [designTitle,setDesignTitle]=useState(null);
@@ -171,7 +170,7 @@ const [cartOpen, setCartOpen] = useState(false);
 
   useEffect(() => {
     if (!slug) return;
-    setDesignTitle(null);setDesignDate("");setCustomDesignFile(null);setCustomDesignNote("");setWantsDesignConsulting(false);
+    setQuantities({basic:0,standard:25,premium:0});setSelectedDesign(DEFAULT_CARD_TEMPLATE);setDesignTitle(null);setDesignDate("");setCustomDesignFile(null);setCustomDesignNote("");setWantsDesignConsulting(false);
     setIsAuthenticated(false);
     setIsAdmin(false);
     setPhotos([]); setPhotoLikes([]); setPhotoComments([]);
@@ -804,6 +803,14 @@ async function handleResendAdminCode() {
     setSelectedDesign(next);
   }
 
+  function changeQuantity(key,value) {
+    if(value!==""&&(!/^\d+$/.test(String(value))||Number(value)>10000))return;
+    if(key==="standard"){
+      if(Number(value)>0&&!hasCards&&!isCardTemplate(selectedDesign)&&selectedDesign!=="custom")chooseDesign(DEFAULT_CARD_TEMPLATE);
+      if(Number(value)===0&&hasCards&&isCardTemplate(selectedDesign))chooseDesign("modern");
+    }
+    setQuantities(prev=>({...prev,[key]:value===""?"":Number(value)}));
+  }
   function getDesignVariantForOrder() {
     const selected = DESIGN_OPTIONS.find((item) => item.id === selectedDesign);
     const base = selected?.name || "Modern";
@@ -859,13 +866,15 @@ async function handleResendAdminCode() {
         return;
       }
 
-      const parsedQuantity = customQuantity ? Number(customQuantity) : selectedQuantity;
-
-      const requestedPrice = snapkeyPrice(selectedKeyType,parsedQuantity);
+      const requestedQuantities=Object.fromEntries(Object.entries(quantities).map(([key,value])=>[key,Number(value)]));
+      const requestedPrice = snapkeyCartPrice(requestedQuantities);
       if (!requestedPrice) {
         alert("Bitte eine gültige Menge wählen.");
         return;
       }
+
+      const violations=cartMinimumViolations(requestedPrice,MOQ.minimums);
+      if(violations.length){alert(violations.map(v=>`${KEY_TYPES[v.keyType].name}: mindestens ${v.minimum} Stück`).join("; "));return;}
 
       if (!snapkeyCustomerName.trim()) {
         alert("Bitte deinen Namen eingeben.");
@@ -883,14 +892,13 @@ async function handleResendAdminCode() {
       }
 
       if(activeTemplate&&!safeDesignTitle(designTitle??eventData?.title)){alert("Bitte gib einen Aufdruck ein.");return;}
-      if(activeTemplate&&selectedKeyType!=="standard"){alert("Bitte wähle eine passende Variante für deinen Snapkey-Typ.");return;}
+      if(activeTemplate&&!hasCards){alert("Bitte wähle eine passende Variante für deinen Snapkey-Typ.");return;}
       if(activeTemplate?.photoSlot&&!customDesignFile&&!customDesignNote.trim()){alert("Bitte lade ein Foto hoch oder beschreibe deine gewünschte Gestaltung.");return;}
       setSubmittingSnapkeyOrder(true);
 
       const orderPayload = {
           eventId: eventData.id,
-          keyType: selectedKeyType,
-          quantity: parsedQuantity,
+          quantities: requestedQuantities,
           expectedTotalCents: requestedPrice.total,
           designVariant: getDesignVariantForOrder(),
           customerName: snapkeyCustomerName,
@@ -1119,9 +1127,9 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
     });
   }, [photos, selectedYearFilter, selectedMonthFilter]);
 
-  const finalQuantity = customQuantity ? Number(customQuantity) : selectedQuantity;
-  const selectedKey = KEY_TYPES[selectedKeyType];
-  const setupPrice = snapkeyPrice(selectedKeyType,finalQuantity);
+  const setupPrice = snapkeyCartPrice(Object.fromEntries(Object.entries(quantities).map(([key,value])=>[key,Number(value)])));
+
+  const minimumViolations=cartMinimumViolations(setupPrice,MOQ.minimums);
 
   const selectedPhotos = filteredPhotos.filter((photo) =>
     selectedPhotoIds.includes(photo.id)
@@ -1372,18 +1380,12 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
             <div className="setup-layout">
               <div className="setup-main">
                 <section className="setup-section">
-                  <div className="section-label">1. Snapkey auswählen</div>
+                  <div className="section-label">1. Snapkeys kombinieren</div>
 
+                  <p className="section-help">Wähle die Stückzahl je Variante frei. Alle Snapkeys führen zum selben Album. Nicht benötigte Varianten bleiben auf 0.</p>
                   <div className="snapkey-grid">
                     {Object.entries(KEY_TYPES).map(([key, item]) => (
-                      <button
-                        type="button"
-                        key={key}
-                        onClick={() => {setSelectedKeyType(key);if(key!=="standard"&&isCardTemplate(selectedDesign))chooseDesign("modern");if(key==="standard"&&!isCardTemplate(selectedDesign)&&selectedDesign!=="custom")chooseDesign(DEFAULT_CARD_TEMPLATE);}}
-                        className={`snapkey-card ${selectedKeyType === key ? "selected" : ""} ${
-                          item.featured ? "featured" : ""
-                        }`}
-                      >
+                      <article key={key} className={`snapkey-card ${Number(quantities[key])>0?"selected":""} ${item.featured?"featured":""}`}>
                         <div className="snapkey-image">
                           <img {...siteImage(item.image)} sizes="(max-width: 680px) 92vw, 30vw" loading="lazy" decoding="async" alt={item.name} />
                           <span>{item.label}</span>
@@ -1402,8 +1404,16 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
                               <span key={point}>{point}</span>
                             ))}
                           </div>
+                          <div style={{display:"flex",alignItems:"center",gap:8,marginTop:16}}>
+                            <button type="button" aria-label={`${item.name}: ein Stück weniger`} disabled={Number(quantities[key])===0} onClick={()=>changeQuantity(key,Number(quantities[key])<=MOQ.minimums[key]?0:Number(quantities[key])-1)} className="secondary-button" style={{padding:"9px 14px"}}>−</button>
+                            <input type="number" min="0" max="10000" step="1" inputMode="numeric" aria-label={`${item.name} Stückzahl`} className="input" value={quantities[key]} onChange={e=>changeQuantity(key,e.target.value)} onBlur={()=>{if(quantities[key]==="")changeQuantity(key,0)}} style={{minWidth:0,flex:1,textAlign:"center"}}/>
+                            <button type="button" aria-label={`${item.name}: ein Stück mehr`} disabled={Number(quantities[key])>=10000} onClick={()=>changeQuantity(key,Number(quantities[key])===0?MOQ.minimums[key]:Number(quantities[key])+1)} className="secondary-button" style={{padding:"9px 14px"}}>+</button>
+                          </div>
+                          <small style={{display:"block",marginTop:8}}>{MOQ.confirmed[key]?`Mindestmenge: ${MOQ.minimums[key]} Stück`:key==="standard"?`Vorläufige Mindestmenge: ${MOQ.minimums[key]} Karten`:"Mindestmenge wird vor Verkaufsstart bestätigt"}</small>
+                          {Number(quantities[key])>0&&Number(quantities[key])<MOQ.minimums[key]&&<p role="alert" style={{color:"#9d2929"}}>Mindestens {MOQ.minimums[key]} Stück oder 0 wählen.</p>}
+                          <small style={{display:"block",marginTop:8}}>Zwischensumme: {euro(SNAPKEY_TYPES[key].price*Number(quantities[key]))}</small>
                         </div>
-                      </button>
+                      </article>
                     ))}
                   </div>
                 </section>
@@ -1411,9 +1421,10 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
                 <section className="setup-section">
                   <div className="section-label">2. Design auswählen</div>
 
-                  {selectedKeyType==="standard" ? <CardTemplatePicker selected={selectedDesign} onSelect={chooseDesign} title={designTitle??safeDesignTitle(eventData?.title)} onTitle={setDesignTitle} date={designDate} onDate={setDesignDate}/> : <p>Mini- und Holz-Snapkeys erhalten eine vereinfachte Gestaltung. Das endgültige Format wird mit dem Motiv abgestimmt.</p>}
+                  {hasCards && <p className="section-help">Ein gemeinsames Design für alle Karten in dieser Bestellung. Mini und Holz werden passend zum Event in ihrem jeweiligen Format gestaltet.</p>}
+                  {hasCards ? <CardTemplatePicker selected={selectedDesign} onSelect={chooseDesign} title={designTitle??safeDesignTitle(eventData?.title)} onTitle={setDesignTitle} date={designDate} onDate={setDesignDate}/> : <p>Mini- und Holz-Snapkeys erhalten eine vereinfachte Gestaltung. Das endgültige Format wird mit dem Motiv abgestimmt.</p>}
                   <div className="design-grid">
-                    {(selectedKeyType==="standard"?LEGACY_DESIGN_OPTIONS.filter(d=>d.id==="custom"):LEGACY_DESIGN_OPTIONS).map((design) => (
+                    {(hasCards?LEGACY_DESIGN_OPTIONS.filter(d=>d.id==="custom"):LEGACY_DESIGN_OPTIONS).map((design) => (
                       <button
                         type="button"
                         key={design.id}
@@ -1480,42 +1491,7 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
                 </section>
 
                 <section className="setup-section">
-                  <div className="section-label">3. Menge wählen</div>
-
-                  <div className="quantity-row">
-                    {PACKAGE_OPTIONS.map((qty) => (
-                      <button
-                        key={qty}
-                        type="button"
-                        onClick={() => {
-                          setSelectedQuantity(qty);
-                          setCustomQuantity("");
-                        }}
-                        className={
-                          selectedQuantity === qty && !customQuantity
-                            ? "quantity-button active"
-                            : "quantity-button"
-                        }
-                      >
-                        {qty} Gäste
-                        {qty === 25 && <small>Empfohlen</small>}
-                      </button>
-                    ))}
-                  </div>
-
-<div className="custom-quantity-wrap">
-  <input
-    type="number"
-    placeholder="Eigene Menge eingeben"
-    value={customQuantity}
-    onChange={(e) => setCustomQuantity(e.target.value)}
-    className="input"
-  />
-</div>
-                </section>
-
-                <section className="setup-section">
-                  <div className="section-label">4. Kontakt & Lieferung</div>
+                  <div className="section-label">3. Kontakt & Lieferung</div>
 
                   <p className="section-help">
                     Gib hier deine Kontaktdaten und Lieferadresse ein. Danach wirst du sicher zur Zahlung weitergeleitet.
@@ -1597,12 +1573,12 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
                   <strong>{euro(EVENT_FEE_CENTS)}</strong>
                 </div>
 
-                <div className="summary-line">
-                  <span>
-                    {selectedKey.name} × {finalQuantity}
-                  </span>
-                  <strong>{setupPrice ? euro(setupPrice.unit * finalQuantity) : "Ungültige Menge"}</strong>
-                </div>
+                {setupPrice?.items.map(item=><div className="summary-line" key={item.keyType}>
+                  <span>{KEY_TYPES[item.keyType].name} × {item.quantity}</span>
+                  <strong>{euro(item.unitPrice*item.quantity)}</strong>
+                </div>)}
+                {setupPrice&&<div className="summary-line"><span>Snapkeys gesamt</span><strong>{setupPrice.quantity} Stück</strong></div>}
+                {!setupPrice&&<p>Bitte wähle mindestens einen Snapkey (maximal 10.000 Stück insgesamt).</p>}
 
                 <div className="summary-line">
                   <span>Design</span>
@@ -1619,6 +1595,7 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
                   <strong>{setupPrice ? euro(setupPrice.total) : "Ungültige Menge"}</strong>
                 </div>
 
+                {minimumViolations.length>0&&<p role="alert" style={{color:"#9d2929"}}>Bitte beachte die Mindestmenge je ausgewählter Variante.</p>}
                 <div className="trust-box">
                   <div>✓ Snapkeys führen direkt zum privaten Album</div>
                   <div>✓ Gäste brauchen keine App</div>
@@ -1635,7 +1612,7 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
 
                 <button
                   type="button"
-                  disabled={submittingSnapkeyOrder||!setupPrice}
+                  disabled={submittingSnapkeyOrder||!setupPrice||minimumViolations.length>0}
                   onClick={handleSubmitSnapkeyOrder}
                   className="primary-button full"
                 >

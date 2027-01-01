@@ -11,7 +11,8 @@ const supabase = createClient(
   process.env.SUPABASE_SERVICE_ROLE_KEY
 );
 
-import { SNAPKEY_TYPES as KEY_TYPES, snapkeyPrice } from "../../../lib/snapkey-pricing.mjs";
+import {orderCardTemplate} from "../../../lib/event-qr.mjs";
+import { SNAPKEY_TYPES as KEY_TYPES, snapkeyCartPrice, snapkeyMinimums, cartMinimumViolations } from "../../../lib/snapkey-pricing.mjs";
 
 function verifySession(token) {
   const secret = process.env.SESSION_SECRET;
@@ -67,6 +68,7 @@ export async function POST(request) {
       eventId,
       keyType,
       quantity,
+      quantities,
       expectedTotalCents,
       designVariant,
       customerName,
@@ -94,21 +96,9 @@ export async function POST(request) {
       const {data:event,error}=await supabase.from("events").select("setup_completed,retention_exempt,retention_expires_at").eq("id",eventId).maybeSingle();
       if(error||!event||(event.setup_completed&&!mayWriteMedia(albumRetention(event))))return NextResponse.json({error:"Album nicht für neue Bestellungen verfügbar."},{status:403});
     }
-    if (!keyType || !Object.hasOwn(KEY_TYPES,keyType)) {
-      return NextResponse.json(
-        { error: "Ungültiger Snapkey-Typ." },
-        { status: 400 }
-      );
-    }
-
-    const parsedQuantity = Number(quantity);
-
-    if (!Number.isInteger(parsedQuantity) || parsedQuantity <= 0 || parsedQuantity > 10000) {
-      return NextResponse.json(
-        { error: "Ungültige Menge." },
-        { status: 400 }
-      );
-    }
+    if(quantities!==undefined&&(keyType!==undefined||quantity!==undefined))return NextResponse.json({error:"Mehrdeutige Produktwahl."},{status:400});
+    const requestedQuantities=quantities===undefined&&Object.hasOwn(KEY_TYPES,keyType)?{[keyType]:Number(quantity)}:quantities;
+    if(!snapkeyCartPrice(requestedQuantities,0))return NextResponse.json({error:"Bitte wähle mindestens einen Snapkey und gültige Stückzahlen."},{status:400});
 
     if (!customerName?.trim()) {
       return NextResponse.json(
@@ -131,10 +121,16 @@ export async function POST(request) {
       );
     }
 
-    const quote=snapkeyPrice(keyType,parsedQuantity);
+    const quote=snapkeyCartPrice(requestedQuantities);
     if(!quote)return NextResponse.json({error:"Versandpreis ist nicht verfügbar."},{status:503});
+    const minima=snapkeyMinimums();
+    if(process.env.SNAPKEY_PAYMENT_MODE==="live"&&!minima.configured)return NextResponse.json({error:"Mindestmengen werden vor Verkaufsstart festgelegt."},{status:503});
+    const violations=cartMinimumViolations(quote,minima.minimums);
+    if(violations.length)return NextResponse.json({error:violations.map(v=>`${KEY_TYPES[v.keyType].name}: mindestens ${v.minimum} Stück`).join("; ")},{status:400});
     if(process.env.SNAPKEY_PAYMENT_MODE==="live"&&country?.trim().toLowerCase()!=="deutschland")return NextResponse.json({error:"Lieferung derzeit nur innerhalb Deutschlands."},{status:400});
-    const {unit:unitPrice,total:totalPrice,shipping}=quote;
+    const {items,primary,quantity:parsedQuantity,total:totalPrice,shipping}=quote;
+    if(designVariant!=null&&(typeof designVariant!=="string"||designVariant.length>4000))return NextResponse.json({error:"Ungültiges Design."},{status:400});
+    if(orderCardTemplate(designVariant)&&!items.some(item=>item.keyType==="standard"))return NextResponse.json({error:"Kartendesign nur mit Karten."},{status:400});
     if ((expectedTotalCents !== undefined || process.env.SNAPKEY_PAYMENT_MODE === "live") && expectedTotalCents !== totalPrice) {
       return NextResponse.json({error:"Bestellpreis stimmt nicht überein. Bitte lade die Seite neu."},{status:409});
     }
@@ -164,10 +160,11 @@ export async function POST(request) {
           city: city.trim(),
           country: country?.trim() || "Deutschland",
           note: orderNote?.trim() || null,
-          key_type: keyType,
+          key_type: primary.keyType,
+          cart_items: items,
           design_variant: designVariant || null,
           quantity: parsedQuantity,
-          unit_price: unitPrice,
+          unit_price: primary.unitPrice,
           total_price: totalPrice,
           ...(shipping>0?{shipping_cents:shipping,delivery_terms:process.env.SNAPKEY_DE_DELIVERY_TERMS||null}:{}),
           payment_status: "pending",

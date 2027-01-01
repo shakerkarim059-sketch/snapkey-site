@@ -12,7 +12,7 @@ const supabase = createClient(
   process.env.SUPABASE_SERVICE_ROLE_KEY
 );
 
-import { EVENT_FEE_CENTS, SNAPKEY_TYPES, snapkeyPrice } from "../../../lib/snapkey-pricing.mjs";
+import { storedSnapkeyQuote, snapkeyCheckoutLineItems } from "../../../lib/snapkey-pricing.mjs";
 
 export async function POST(req) {
   if (!commerceEnabled()) return NextResponse.json({error:"Bestellungen sind vorübergehend nicht verfügbar."}, {status:503});
@@ -50,10 +50,8 @@ export async function POST(req) {
         { status: 400 }
       );
     }
-    const quantity=Number(order.quantity);
-    const price=snapkeyPrice(order.key_type,quantity,Number(order.shipping_cents||0));
-    if(!price||Number(order.unit_price)!==price.unit||Number(order.total_price)!==price.total)
-      return NextResponse.json({error:"Bestellpreis stimmt nicht überein. Bitte Bestellung neu vorbereiten."},{status:409});
+    const price=storedSnapkeyQuote(order);
+    if(!price)return NextResponse.json({error:"Bestellpreis stimmt nicht überein. Bitte Bestellung neu vorbereiten."},{status:409});
     const previousSession = order.stripe_checkout_session_id;
     if (previousSession) {
       const existing = await stripe.checkout.sessions.retrieve(previousSession);
@@ -67,33 +65,7 @@ export async function POST(req) {
     }
 
 
-    const line_items = [
-      {
-        quantity: 1,
-        price_data: {
-          currency: "eur",
-          product_data: {
-            name: "Eventseite Aktivierung",
-            description: "30 Tage ab Eventende bzw. späterer bezahlter Freischaltung inklusive. Eine freiwillige Verlängerung kostet 4,99 € je 30 Tage; kein Abo.",
-          },
-          unit_amount: EVENT_FEE_CENTS,
-        },
-      },
-      {
-        quantity,
-        price_data: {
-          currency: "eur",
-          product_data: {
-            name: SNAPKEY_TYPES[order.key_type].name,
-            description: order.design_variant
-              ? `Variante: ${order.design_variant}`
-              : "Individuell konfigurierter Snapkey",
-          },
-          unit_amount: price.unit,
-        },
-      },
-    ];
-if(price.shipping>0)line_items.push({quantity:1,price_data:{currency:"eur",product_data:{name:"Versand innerhalb Deutschlands",description:order.delivery_terms||"Versand"},unit_amount:price.shipping}});
+    const line_items = snapkeyCheckoutLineItems(price,{designVariant:order.design_variant,deliveryTerms:order.delivery_terms});
 const { data: eventData, error: eventError } = await supabase
   .from("events")
   .select("slug")
