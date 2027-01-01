@@ -102,6 +102,8 @@ const [resendingAdminCode, setResendingAdminCode] = useState(false);
 
   const [editingEventId, setEditingEventId] = useState(null);
   const [updatingEvent, setUpdatingEvent] = useState(false);
+  const [eventEditError,setEventEditError]=useState("");
+  const eventEditRef=useRef(null);
 
   const [likingPhotoId, setLikingPhotoId] = useState(null);
   const [submittingCommentPhotoId, setSubmittingCommentPhotoId] = useState(null);
@@ -177,7 +179,7 @@ const [cartOpen, setCartOpen] = useState(false);
 
   useEffect(() => {
     if (!slug) return;
-    setSetupStep(1);
+    setSetupStep(1);setEditingEventId(null);setEventEditError("");
     setQuantities({basic:0,standard:25,premium:0});setSelectedDesign(DEFAULT_CARD_TEMPLATE);setDesignTitle(null);setDesignDate("");setCustomDesignFile(null);setCustomDesignNote("");setWantsDesignConsulting(false);
     setIsAuthenticated(false);
     setPhotoOrdersAvailable(false);
@@ -471,21 +473,37 @@ async function handleResendAdminCode() {
   }
 
   function startEditingEvent() {
-    if (!eventData) return;
+    if (!eventData||!canEditEvent||submittingSnapkeyOrder||updatingEvent) return;
     setEditingEventId(eventData.id);
+    setEventEditError("");
     fillEditForm(eventData);
+    window.requestAnimationFrame(()=>{
+      eventEditRef.current?.scrollIntoView({behavior:"smooth",block:"start"});
+      eventEditRef.current?.querySelector("h3")?.focus({preventScroll:true});
+    });
+  }
+
+  function returnToSetup(){
+    if(setupIsActive) window.requestAnimationFrame(()=>{
+      const heading=setupSectionRef.current?.querySelector(`[data-setup-step="${setupStep}"] .setup-step-heading`);
+      heading?.focus({preventScroll:true});heading?.scrollIntoView({behavior:"smooth",block:"start"});
+    });
   }
 
   function cancelEditingEvent() {
-    setEditingEventId(null);
+    if(updatingEvent)return;
+    setEditingEventId(null);setEventEditError("");
     if (eventData) fillEditForm(eventData);
+    returnToSetup();
   }
 
   async function handleUpdateEvent(e) {
     e.preventDefault();
 
-    if (!editingEventId) return;
-
+    if (!editingEventId||!canEditEvent||updatingEvent) return;
+    if(!title.trim()){setEventEditError("Bitte gib einen Eventnamen ein.");return;}
+    if(startDate&&endDate&&endDate<startDate){setEventEditError("Das Enddatum darf nicht vor dem Startdatum liegen.");return;}
+    setEventEditError("");
     setUpdatingEvent(true);
 
     try {
@@ -506,17 +524,20 @@ async function handleResendAdminCode() {
       const result = await response.json();
 
       if (!response.ok) {
-        alert(result.error || "Ereignis konnte nicht aktualisiert werden.");
+        setEventEditError(result.error || "Ereignis konnte nicht aktualisiert werden.");
         setUpdatingEvent(false);
         return;
       }
 
-      alert("Ereignis aktualisiert.");
+      // Do not unmount the checkout form: keep quantities, chosen design,
+      // reference file and delivery fields intact while refreshing event metadata.
+      await fetchEventBySlug({background:true});
       setEditingEventId(null);
-      await fetchEventBySlug();
+      setEventEditError("");
+      returnToSetup();
     } catch (error) {
       console.error("Fehler beim Aktualisieren:", error);
-      alert("Ereignis konnte nicht aktualisiert werden.");
+      setEventEditError("Ereignis konnte nicht aktualisiert werden.");
     }
 
     setUpdatingEvent(false);
@@ -1165,7 +1186,8 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
     :activeTemplate?.photoSlot&&!customDesignFile&&!customDesignNote.trim()
       ?"Bitte lade dein eigenes Foto hoch oder beschreibe deine gewünschte Gestaltung."
       :"";
-  const setupIsActive=isSetupMode&&isAdmin&&(canInteract||retention.state==="unpaid");
+  const canEditEvent=isAdmin&&(canInteract||retention.state==="unpaid");
+  const setupIsActive=isSetupMode&&canEditEvent;
   const emptySharedAlbum=Boolean(eventData?.setup_completed)&&canInteract&&!loadingPhotos&&photos.length===0;
 
   const selectedPhotos = selectedPrintPhotos(photos, selectedPhotoIds);
@@ -1330,10 +1352,10 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
               </div>
             )}
 
-            {isAdmin && canInteract && (
+            {canEditEvent && !editingEventId && (
               <div className="admin-actions">
-                <button type="button" onClick={startEditingEvent} className="small-link-button">
-                  Event bearbeiten
+                <button type="button" onClick={startEditingEvent} className="small-link-button" disabled={submittingSnapkeyOrder}>
+                  {setupIsActive?"← Eventdaten ändern":"Event bearbeiten"}
                 </button>
               </div>
             )}
@@ -1396,8 +1418,71 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
           </section>
         )}
 
+        {editingEventId && canEditEvent && (
+          <form ref={eventEditRef} onSubmit={handleUpdateEvent} className="admin-card event-edit-card">
+            <h3 className="section-label" tabIndex={-1}>Eventdaten bearbeiten</h3>
+            {setupIsActive&&<p>Deine Snapkey-Auswahl und deine Lieferangaben bleiben erhalten.</p>}
+
+            <input
+              type="text"
+              placeholder="Titel"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              required
+              className="input"
+            />
+
+            <input
+              type="text"
+              placeholder="Ort"
+              value={location}
+              onChange={(e) => setLocation(e.target.value)}
+              className="input"
+            />
+
+            <select value={category} onChange={(e) => setCategory(e.target.value)} className="input">
+              <option value="">Bitte auswählen</option>
+              <option value="Hochzeit">Hochzeit</option>
+              <option value="Geburtstag">Geburtstag</option>
+              <option value="Familienalbum">Familienalbum</option>
+              <option value="Familienfeier">Familienfeier</option>
+              <option value="Urlaub">Urlaub</option>
+              <option value="Baby / Taufe">Baby / Taufe</option>
+              <option value="Taufe">Taufe</option>
+              <option value="Jubiläum">Jubiläum</option>
+              <option value="Firmenevent">Firmenevent</option>
+              <option value="Rückblick">Rückblick</option>
+              <option value="Sonstiges">Sonstiges</option>
+            </select>
+
+            <div className="form-grid two event-date-grid">
+              <label>Startdatum<input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="input" /></label>
+              <label>Enddatum (optional)<input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="input" /></label>
+            </div>
+
+            <textarea
+              placeholder="Beschreibung"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              rows={4}
+              className="textarea"
+            />
+
+            {eventEditError&&<p className="error-text" role="alert">{eventEditError}</p>}
+            <div className="button-row">
+              <button type="submit" disabled={updatingEvent} className="primary-button">
+                {updatingEvent ? "Wird gespeichert..." : setupIsActive?"Speichern & zurück zur Bestellung":"Änderungen speichern"}
+              </button>
+
+              <button type="button" disabled={updatingEvent} onClick={cancelEditingEvent} className="secondary-button">
+                {setupIsActive?"Ohne Änderung zurück":"Abbrechen"}
+              </button>
+            </div>
+          </form>
+        )}
+
         {setupIsActive && (
-          <section className="setup-card" ref={setupSectionRef} data-active-step={setupStep}>
+          <section className="setup-card" ref={setupSectionRef} data-active-step={setupStep} hidden={Boolean(editingEventId)}>
             <div className="setup-hero">
               <div className="eyebrow">Snapkey Setup</div>
 
@@ -1412,14 +1497,12 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
               </p>
 
               {searchParams.get("mail")==="unconfirmed"&&<p className="setup-mail-notice" role="status">Die Bestätigungsmail wurde noch nicht bestätigt. Bewahre deine Zugangscodes auf – du kannst die Einrichtung trotzdem fortsetzen.</p>}
-              <div className="progress-row setup-desktop-progress">
-                <span>✓ Event erstellt</span>
-                <span>✓ Album vorbereitet</span>
-                <span className="active">Snapkeys wählen</span>
-                <span>Zahlung</span>
-              </div>
+              <nav className="progress-row setup-desktop-progress" aria-label="Bestellschritte bearbeiten">
+                <button type="button" onClick={startEditingEvent} disabled={submittingSnapkeyOrder}>← Eventdaten</button>
+                {["Snapkeys","Design","Lieferung"].map((label,index)=><button type="button" key={label} onClick={()=>goToSetupStep(index+1)} disabled={submittingSnapkeyOrder}>{index+1}. {label}</button>)}
+              </nav>
               <ol className="setup-mobile-progress" aria-label="Bestellfortschritt">
-                {["Snapkeys","Design","Lieferung"].map((label,index)=><li key={label} aria-current={setupStep===index+1?"step":undefined} className={setupStep===index+1?"current":setupStep>index+1?"done":""}><span>{setupStep>index+1?"✓":index+1}</span>{label}</li>)}
+                {["Snapkeys","Design","Lieferung"].map((label,index)=><li key={label} aria-current={setupStep===index+1?"step":undefined} className={setupStep===index+1?"current":setupStep>index+1?"done":""}>{setupStep>index+1?<button type="button" disabled={submittingSnapkeyOrder} onClick={()=>goToSetupStep(index+1)} aria-label={`Zurück zu ${label}`}><span>✓</span>{label}</button>:<><span>{index+1}</span>{label}</>}</li>)}
               </ol>
             </div>
 
@@ -1656,6 +1739,11 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
                   Danach jede weitere 30-Tage-Verlängerung einmalig 4,99 €. Kein Abo. ZIP-Download der Originaldateien inklusive.
                 </div>
 
+                <div className="setup-review-links">
+                  <button type="button" disabled={submittingSnapkeyOrder} onClick={()=>goToSetupStep(1)}>Stückzahlen ändern</button>
+                  <button type="button" disabled={submittingSnapkeyOrder} onClick={()=>goToSetupStep(2)}>Design ändern</button>
+                  <button type="button" disabled={submittingSnapkeyOrder} onClick={()=>goToSetupStep(3)}>Lieferdaten ändern</button>
+                </div>
                 <button
                   type="button"
                   disabled={submittingSnapkeyOrder||!setupPrice||minimumViolations.length>0}
@@ -1669,7 +1757,7 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
               </aside>
             </div>
             <div className="setup-mobile-navigation" aria-label="Bestellung Schritte">
-              {setupStep>1&&<button type="button" className="secondary-button setup-back" disabled={submittingSnapkeyOrder} onClick={()=>goToSetupStep(setupStep-1)}>← Zurück</button>}
+              <button type="button" className="secondary-button setup-back" disabled={submittingSnapkeyOrder} onClick={()=>setupStep>1?goToSetupStep(setupStep-1):startEditingEvent()}>{setupStep===1?"← Eventdaten":"← Zurück"}</button>
               <div className="setup-mobile-total"><small>Gesamt inkl. Versand</small><strong>{setupPrice?euro(setupPrice.total):"–"}</strong></div>
               {setupStep===1&&<button type="button" className="primary-button" disabled={!validSetupQuantity} onClick={()=>goToSetupStep(2)}>Weiter: Design</button>}
               {setupStep===2&&<button type="button" className="primary-button" disabled={Boolean(designStepError)||!validSetupQuantity} onClick={()=>goToSetupStep(3)}>Weiter: Lieferung</button>}
@@ -1678,67 +1766,6 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
               {setupStep===2&&designStepError&&<p role="status" className="setup-nav-hint">{designStepError}</p>}
             </div>
           </section>
-        )}
-
-        {editingEventId && isAdmin && (
-          <form onSubmit={handleUpdateEvent} className="admin-card">
-            <div className="section-label">Event bearbeiten</div>
-
-            <input
-              type="text"
-              placeholder="Titel"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              required
-              className="input"
-            />
-
-            <input
-              type="text"
-              placeholder="Ort"
-              value={location}
-              onChange={(e) => setLocation(e.target.value)}
-              className="input"
-            />
-
-            <select value={category} onChange={(e) => setCategory(e.target.value)} className="input">
-              <option value="">Bitte auswählen</option>
-              <option value="Hochzeit">Hochzeit</option>
-              <option value="Geburtstag">Geburtstag</option>
-              <option value="Familienalbum">Familienalbum</option>
-              <option value="Familienfeier">Familienfeier</option>
-              <option value="Urlaub">Urlaub</option>
-              <option value="Baby / Taufe">Baby / Taufe</option>
-              <option value="Taufe">Taufe</option>
-              <option value="Jubiläum">Jubiläum</option>
-              <option value="Firmenevent">Firmenevent</option>
-              <option value="Rückblick">Rückblick</option>
-              <option value="Sonstiges">Sonstiges</option>
-            </select>
-
-            <div className="form-grid two event-date-grid">
-              <label>Startdatum<input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="input" /></label>
-              <label>Enddatum (optional)<input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="input" /></label>
-            </div>
-
-            <textarea
-              placeholder="Beschreibung"
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              rows={4}
-              className="textarea"
-            />
-
-            <div className="button-row">
-              <button type="submit" disabled={updatingEvent} className="primary-button">
-                {updatingEvent ? "Wird gespeichert..." : "Änderungen speichern"}
-              </button>
-
-              <button type="button" onClick={cancelEditingEvent} className="secondary-button">
-                Abbrechen
-              </button>
-            </div>
-          </form>
         )}
 
         {eventData?.setup_completed&&<VideoGuestbook key={slug+":"+eventData.category} slug={slug} category={eventData.category} isAdmin={isAdmin} canInteract={canInteract} canExport={["legacy","active","permanent","export-only"].includes(retention.state)}/>}
@@ -3914,6 +3941,16 @@ body {
 
 /* Compact phone checkout: the desktop layout and server validation stay unchanged. */
 .setup-mobile-progress,.setup-mobile-navigation {display:none;}
+.setup-card[hidden] {display:none!important;}
+.event-edit-card {scroll-margin-top:12px;}
+.event-edit-card h3 {margin:0;}
+.event-edit-card>p {font-size:14px;color:var(--text-secondary);margin:0 0 8px;}
+.setup-desktop-progress button,.setup-review-links button {border:1px solid var(--border);border-radius:999px;background:var(--warm);color:var(--accent);font-weight:750;cursor:pointer;padding:9px 13px;font-size:13px;min-height:44px;}
+.setup-desktop-progress button:hover,.setup-review-links button:hover {border-color:var(--gold);background:#fff;}
+.setup-review-links {display:flex;flex-wrap:wrap;gap:6px;}
+.setup-review-links button {font-size:12px;padding:8px 10px;}
+.setup-mobile-progress li button {appearance:none;border:0;background:none;color:inherit;font:inherit;display:grid;justify-items:center;gap:4px;padding:0;cursor:pointer;min-height:44px;}
+
 .setup-step-heading {margin:0;scroll-margin-top:12px;}
 .setup-mail-notice {border:1px solid var(--border);border-radius:14px;padding:12px;background:var(--warm);font-size:13px!important;}
 .snapkey-quantity-controls {display:flex;align-items:center;gap:8px;margin-top:16px;}

@@ -20,7 +20,8 @@ const rest=createServer(async(req,res)=>{
   const row={...JSON.parse(body)[0],id:randomUUID(),setup_completed:false,retention_exempt:false,retention_expires_at:null};
   events.push(row);return reply(object?sanitize(row):[sanitize(row)]);
  }
- const row=events.find(e=>e.slug===u.searchParams.get('slug')?.slice(3));
+ const row=events.find(e=>[...u.searchParams].every(([key,value])=>!value.startsWith('eq.')||String(e[key])===value.slice(3)));
+ if(req.method==='PATCH'){if(!row){res.statusCode=404;return reply({message:'Not found'});}Object.assign(row,JSON.parse(body));res.statusCode=204;return res.end();}
  return reply(object?(row?sanitize(row):null):row?[sanitize(row)]:[]);
 });
 await new Promise(r=>rest.listen(apiPort,'127.0.0.1',r));
@@ -96,6 +97,39 @@ try {
    await page.getByRole('button',{name:'Weiter: Design'}).click();
    await page.getByRole('button',{name:'Weiter: Lieferung'}).click();
    assert.equal(await page.getByPlaceholder('Vor- und Nachname').inputValue(),'Demo');
+   // The new explicit editing flow does not unmount the order or create another album.
+   await page.getByRole('button',{name:'Design ändern',exact:true}).click();
+   await page.getByRole('heading',{name:'2. Design auswählen'}).waitFor();
+   await page.getByRole('textbox',{name:'Aufdruck'}).fill('Mara und Felix');
+   await page.getByRole('button',{name:/Kartendesign Romantic Bloom/}).click();
+   await page.getByRole('button',{name:'Weiter: Lieferung'}).click();
+   await page.getByRole('button',{name:'Stückzahlen ändern',exact:true}).click();
+   await page.getByRole('heading',{name:'1. Snapkeys kombinieren'}).waitFor();
+   await page.getByRole('button',{name:'← Eventdaten',exact:true}).click();
+   await page.getByRole('heading',{name:'Eventdaten bearbeiten'}).waitFor();
+   assert.ok(!(await page.getByRole('heading',{name:'1. Snapkeys kombinieren'}).isVisible()));
+   await page.getByPlaceholder('Titel',{exact:true}).fill('Nicht speichern');
+   await page.getByRole('button',{name:'Ohne Änderung zurück'}).click();
+   await page.getByRole('heading',{name:'1. Snapkeys kombinieren'}).waitFor();
+   assert.equal(await page.getByRole('spinbutton',{name:'Snapkey Mini Stückzahl'}).inputValue(),'50');
+   assert.ok(await page.getByText('Demo Mobile Hochzeit',{exact:true}).filter({visible:true}).count()>0);
+   await page.getByRole('button',{name:'← Eventdaten',exact:true}).click();
+   await page.getByPlaceholder('Titel',{exact:true}).fill('Demo Mobile Hochzeit geändert');
+   await page.locator('.event-edit-card').getByPlaceholder('Ort',{exact:true}).fill('Stuttgart');
+   const count=events.length;
+   await page.getByRole('button',{name:'Speichern & zurück zur Bestellung'}).click();
+   await page.getByRole('heading',{name:'1. Snapkeys kombinieren'}).waitFor();
+   assert.equal(events.length,count);
+   assert.ok(events.some(e=>e.title==='Demo Mobile Hochzeit geändert'&&e.location==='Stuttgart'));
+   assert.equal(await page.getByRole('spinbutton',{name:'Snapkey Mini Stückzahl'}).inputValue(),'50');
+   assert.equal(await page.getByRole('spinbutton',{name:'Snapkey Card Stückzahl'}).inputValue(),'25');
+   assert.equal(await page.getByRole('spinbutton',{name:'Snapkey Wood Stückzahl'}).inputValue(),'7');
+   await page.getByRole('button',{name:'Weiter: Design'}).click();
+   assert.equal(await page.getByRole('textbox',{name:'Aufdruck'}).inputValue(),'Mara und Felix');
+   assert.equal(await page.getByRole('button',{name:/Kartendesign Romantic Bloom/}).getAttribute('aria-pressed'),'true');
+   await page.getByRole('button',{name:'Weiter: Lieferung'}).click();
+   assert.equal(await page.getByPlaceholder('Vor- und Nachname').inputValue(),'Demo');
+   assert.ok(await page.getByText('257,75 €',{exact:true}).filter({visible:true}).count()>0);
    assert.ok(await noOverflow(),'mobile delivery should not overflow');
    if(process.env.SNAPKEY_TEST_SCREENSHOT_DIR)await page.screenshot({path:process.env.SNAPKEY_TEST_SCREENSHOT_DIR+'/03-mobile-lieferung.png',fullPage:true});
    // Desktop retains all three sections and the full checkout summary.
@@ -106,9 +140,14 @@ try {
    for(const name of ['1. Snapkeys kombinieren','2. Design auswählen','3. Kontakt & Lieferung'])await desktopPage.getByRole('heading',{name}).waitFor();
    assert.ok(await desktopPage.getByRole('button',{name:'Weiter zur Zahlung'}).isVisible());
    assert.ok(!(await desktopPage.getByRole('button',{name:'Weiter: Design'}).isVisible()));
+   await desktopPage.getByRole('navigation',{name:'Bestellschritte bearbeiten'}).getByRole('button',{name:'2. Design'}).click();
+   await desktopPage.getByRole('navigation',{name:'Bestellschritte bearbeiten'}).getByRole('button',{name:'← Eventdaten'}).click();
+   await desktopPage.getByRole('heading',{name:'Eventdaten bearbeiten'}).waitFor();
+   await desktopPage.getByRole('button',{name:'Ohne Änderung zurück'}).click();
+   await desktopPage.getByRole('heading',{name:'2. Design auswählen'}).waitFor();
    await desktop.close();
    // Simulate paid event in the synthetic database; no checkout, no payment.
-   const mobileEvent=events.find(e=>e.title==='Demo Mobile Hochzeit');
+   const mobileEvent=events.find(e=>e.title==='Demo Mobile Hochzeit geändert');
    mobileEvent.setup_completed=true;mobileEvent.retention_exempt=true;
    await page.goto(origin+'/event/'+mobileEvent.slug);
    await page.getByRole('button',{name:'Erstes Foto auswählen'}).waitFor();
@@ -124,7 +163,7 @@ try {
    const chooser=await choose;
    await chooser.setFiles({name:'demo.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==','base64')});
    assert.ok(await page.getByRole('button',{name:'1 Foto hochladen'}).isEnabled());
-   console.log('PASS: 390px mobile route, automatic admin session, MOQ explanation, 3-step flow, 20 designs, custom reference guidance, retained form data and first-photo picker as guest.');
+   console.log('PASS: 390px mobile route, automatic admin session, MOQ explanation, 3-step flow, 20 designs, custom reference guidance, back/edit/cancel with retained quantities/design/delivery, desktop jumps and first-photo picker as guest.');
    await context.close();
   }finally{await browser.close()}
  }
