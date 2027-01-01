@@ -1,4 +1,4 @@
-import {retentionEnabled,albumRetention,mayReadMedia} from "../../../lib/album-retention.mjs";
+import {retentionEnabled,albumRetention,albumSessionSeconds} from "../../../lib/album-retention.mjs";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import {signToken} from "../../../lib/access-control.mjs";
@@ -35,12 +35,14 @@ export async function POST(request) {
 
     const role=error||!event?null:albumRole(password,event);
     if(!role)return NextResponse.json({error:"Zugangsdaten stimmen nicht."},{status:401,headers:{"Cache-Control":"no-store"}});
-    if(retentionEnabled()&&role==="guest"&&!mayReadMedia(albumRetention(event),role)) return NextResponse.json({error:"Dieses Album ist noch nicht freigeschaltet oder abgelaufen."},{status:403,headers:{"Cache-Control":"no-store"}});
+    const now=Date.now();
+    const sessionSeconds=albumSessionSeconds(albumRetention(event,now),role,now);
+    if(!sessionSeconds) return NextResponse.json({error:"Dieses Album ist noch nicht freigeschaltet oder abgelaufen."},{status:403,headers:{"Cache-Control":"no-store"}});
     const token = signToken({
       eventId: event.id,
       slug: event.slug,
       role,
-      exp: Date.now() + 1000 * 60 * 60 * (role==="admin"?8:24*7),
+      exp: now + 1000 * sessionSeconds,
     });
 
     const response = NextResponse.json({
@@ -53,7 +55,7 @@ export async function POST(request) {
       secure: process.env.NODE_ENV === "production",
       sameSite: "lax",
       path: "/",
-      maxAge: 60 * 60 * (role==="admin"?8:24*7),
+      maxAge: sessionSeconds,
     });
 
     return response;
