@@ -932,7 +932,7 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
       <section className="admin-shell">
         <header className="admin-header">
           <div>
-            <div className="brand">getsnapkey Admin</div><a href="/admin/widerrufe" className="ghost-button">Widerrufe prüfen</a><a href="/admin/designs" className="ghost-button">Snapkey-Produktion &amp; Designs</a>
+            <div className="brand">getsnapkey Admin</div><a href="/admin/widerrufe" className="ghost-button">Widerrufe prüfen</a><a href="/admin/bestellungen" className="ghost-button">Offene Bestellungen</a><a href="/admin/designs" className="ghost-button">Snapkey-Produktion &amp; Designs</a>
             <h1 className="title">Dein Kontrollzentrum.</h1>
             <p className="subtitle">
               Events, Bestellungen, Fehler und Links an einem Ort. Schnell sehen,

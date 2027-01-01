@@ -1,6 +1,7 @@
 import {NextResponse} from "next/server";
 import {createClient} from "@supabase/supabase-js";
 import {timingSafeEqual,createHash} from "node:crypto";
+import {runOrderAlerts} from "../../../lib/order-alerts.mjs";
 import {retentionEnabled} from "../../../lib/album-retention.mjs";
 import {escapeHtml} from "../../../lib/album-codes.mjs";
 export const runtime="nodejs";
@@ -8,8 +9,7 @@ export const dynamic="force-dynamic";
 const db=createClient(process.env.NEXT_PUBLIC_SUPABASE_URL,process.env.SUPABASE_SERVICE_ROLE_KEY);
 const result=(body,status=200)=>NextResponse.json(body,{status,headers:{"Cache-Control":"no-store"}});
 function authorized(req){const secret=process.env.CRON_SECRET||process.env.SNAPKEY_CRON_SECRET||"";const header=req.headers.get("authorization")||"";return secret.length>=32&&timingSafeEqual(createHash("sha256").update(header).digest(),createHash("sha256").update("Bearer "+secret).digest())}
-async function run(req){
- if(!authorized(req))return result({error:"Nicht autorisiert."},401);
+async function retentionRun(req){
  if(!retentionEnabled()||process.env.SNAPKEY_EMAIL_MODE!=="live"||process.env.SNAPKEY_REMINDERS_ENABLED!=="true"||!process.env.RESEND_API_KEY)return result({error:"Erinnerungen sind deaktiviert."},503);
  const appURL=process.env.NEXT_PUBLIC_APP_URL;
  if(!appURL||!appURL.startsWith("https://"))return result({error:"Anwendungsadresse nicht konfiguriert."},503);
@@ -36,6 +36,13 @@ async function run(req){
   }catch{ambiguous++;}
  }
  return result({claimed:due?.length||0,sent,failed,ambiguous,skipped},failed||ambiguous?502:200);
+}
+async function run(req){
+ if(!authorized(req))return result({error:"Nicht autorisiert."},401);
+ const orderAlerts=await runOrderAlerts(db);
+ const retention=await retentionRun(req);
+ const body=await retention.json();
+ return result({...body,orderAlerts},orderAlerts.status==="failed"?502:retention.status===503&&orderAlerts.status==="ok"?200:retention.status);
 }
 export const GET=run; // authenticated cron GET supported by hosting providers
 export const POST=run;
