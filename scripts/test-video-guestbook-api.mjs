@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';import {createServer} from 'node:http';import {spawn} from 'node:child_process';import {signToken} from '../lib/access-control.mjs';
 const apiPort=41311,appPort=41312,origin=`http://127.0.0.1:${appPort}`,secret='synthetic-secret';
 const eid='11111111-1111-4111-8111-111111111111',other='22222222-2222-4222-8222-222222222222';
-const events=[{id:eid,slug:'wedding-test',setup_completed:true,retention_exempt:false,retention_expires_at:new Date(Date.now()+86400000).toISOString(),retention_purge_started_at:null},{id:other,slug:'other-event',setup_completed:true,retention_exempt:true,retention_purge_started_at:null}];const messages=[],objects=new Map();let signedPaths=[];
+const events=[{id:eid,slug:'wedding-test',category:'Hochzeit',setup_completed:true,retention_exempt:false,retention_expires_at:new Date(Date.now()+86400000).toISOString(),retention_purge_started_at:null},{id:other,slug:'other-event',category:'Familienalbum',setup_completed:true,retention_exempt:true,retention_purge_started_at:null}];const messages=[],objects=new Map();let signedPaths=[];
 const rest=createServer(async(req,res)=>{const u=new URL(req.url,'http://127.0.0.1');let raw='';for await(const chunk of req)raw+=chunk;const b=raw?JSON.parse(raw):{};let out=[];res.setHeader('Content-Type','application/json');
  if(u.pathname.endsWith('/rpc/snapkey_consume_rate_limit'))out=true;
  else if(u.pathname.endsWith('/rpc/snapkey_reserve_video_message')){const row=Object.fromEntries(Object.entries(b).map(([k,v])=>[k.slice(2),v]));messages.push({...row,completed_at:null,created_at:new Date().toISOString()});out=true;}
@@ -35,5 +35,12 @@ try{let ready=false;for(let i=0;i<60;i++){try{await get();ready=true;break;}catc
  events[0].retention_expires_at=new Date(Date.now()-86400000).toISOString();assert.equal((await get('guest')).status,403);assert.equal((await get('admin')).status,200);assert.equal((await post('guest',valid)).status,403);
  events[0].retention_expires_at=new Date(Date.now()-10*86400000).toISOString();assert.equal((await get('admin')).status,403);
  events[0].retention_expires_at=new Date(Date.now()+86400000).toISOString();assert.equal((await post('admin',{action:'delete',id:messages[0].id})).status,200);assert.equal(messages.length,0);assert.equal(objects.size,0);
- console.log('PASS: private messages, scoped upload receipt, storage verification, owner-only signing, expiry+grace, owner deletion');
+ const family={...valid,slug:'other-event',prompt:'family_memory'};
+ assert.equal((await post('guest',{...family,prompt:'advice'},origin,other,'other-event')).status,400);
+ assert.equal((await post('guest',{...family,prompt:'child_wish'},origin,other,'other-event')).status,400);
+ assert.equal((await post('guest',family,origin,other,'other-event')).status,200);
+ assert.equal(messages.length,1);assert.equal(messages[0].prompt,'family_memory');assert.equal(messages[0].event_id,other);
+ assert.equal((await get('admin','other-event',eid,slug)).status,403);
+ assert.equal((await post('guest',{...valid,prompt:'family_memory'})).status,400);
+ console.log('PASS: private videos, album-scoped receipt, storage checks, owner-only access, expiry+grace, deletion, and occasion-specific server validation');
 }finally{app.kill();rest.close()}

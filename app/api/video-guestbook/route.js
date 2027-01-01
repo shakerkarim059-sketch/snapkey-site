@@ -14,7 +14,7 @@ const error=()=>result({error:'Videobotschaft konnte nicht verarbeitet werden.'}
 const enabled=()=>process.env.NEXT_PUBLIC_SNAPKEY_VIDEO_GUESTBOOK_ENABLED==='true';
 function sameOrigin(req){try{const u=new URL(req.headers.get('origin')||'');return u.origin===req.headers.get('origin')&&u.host===req.headers.get('host')&&(u.protocol==='https:'||['127.0.0.1','localhost'].includes(u.hostname));}catch{return false;}}
 async function eventFor(req,slug){const access=getAccess(req);if(!access||typeof slug!=='string'||slug.length>200||(access.role!=='super_admin'&&access.slug!==slug))return null;
- const {data:event,error}=await db.from('events').select('id,slug,setup_completed,retention_purge_started_at'+(retentionEnabled()?',retention_exempt,retention_expires_at':'')).eq('slug',slug).maybeSingle();
+ const {data:event,error}=await db.from('events').select('id,slug,category,setup_completed,retention_purge_started_at'+(retentionEnabled()?',retention_exempt,retention_expires_at':'')).eq('slug',slug).maybeSingle();
  if(error||!event?.setup_completed||event.retention_purge_started_at||!hasEventAccess(access,event.id))return null;
  return {event,role:access.role==='super_admin'?'admin':access.role,retention:albumRetention(event)};}
 export async function GET(req){if(!enabled())return result({error:'Video-Gästebuch nicht verfügbar.'},503);try{
@@ -37,7 +37,7 @@ export async function POST(req){if(!enabled())return result({error:'Video-Gäste
  }
  if(!maySubmitVideo(role,retention)||process.env.SNAPKEY_UPLOADS_PAUSED==='true')return deny();
  if(body.action==='prepare'){
-  if(!validVideo(body))return result({error:'Bitte ein Video bis 60 Sekunden und maximal 25 MB wählen.'},400);
+  if(!validVideo(body,event.category))return result({error:'Bitte eine passende Frage und ein Video bis 60 Sekunden und maximal 25 MB wählen.'},400);
   if(!await consumeRateLimit(db,req,'video-guestbook',String(event.id),8,600))return result({error:'Zu viele Versuche. Bitte später nochmals probieren.'},429);
   const id=randomUUID(),path=videoPath(event.id,id,body.type);
   const {data:reserved,error:e}=await db.rpc('snapkey_reserve_video_message',{p_id:id,p_event_id:event.id,p_file_path:path,p_mime_type:body.type,p_size_bytes:body.size,p_duration_seconds:body.duration,p_prompt:body.prompt,p_sender_name:String(body.senderName||'').trim().slice(0,80)});
