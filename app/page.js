@@ -118,6 +118,7 @@ const faqs = [
     answer:
       "Ja. Als Album-Admin kannst du die Originaldateien als ZIP herunterladen. Große Alben werden in mehrere handliche ZIP-Teile aufgeteilt, damit auch der Download am Handy möglich ist.",
   },
+  ...(process.env.NEXT_PUBLIC_SNAPKEY_VIDEO_GUESTBOOK_ENABLED==="true"?[{question:"Können unsere Gäste private Videobotschaften hinterlassen?",answer:"Ja. Bei Hochzeiten ist ein privates Video-Gästebuch im Album enthalten. Gäste beantworten direkt eine Frage oder hinterlassen eine eigene Botschaft. Nur die Gastgeber können die gesendeten Videos ansehen und separat als ZIP sichern. Pro Video sind bis zu 60 Sekunden und 25 MB möglich; bis zu 100 Botschaften mit insgesamt rund 1 GB Videospeicher pro Album sind enthalten."}]:[]),
   {
     question: "Was passiert, wenn das Album abläuft?",
     answer:

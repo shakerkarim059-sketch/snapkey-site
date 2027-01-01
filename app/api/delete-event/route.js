@@ -60,6 +60,7 @@ export async function POST(request) {
       .eq("id", eventId);
 
     if (error) {
+      if(error.code==="23503"&&String(error.message||"").includes("album_video_messages"))return NextResponse.json({error:"Vor dem Löschen des Events müssen die privaten Videobotschaften und offenen Video-Uploads sicher entfernt werden."},{status:409});
       console.error("Fehler beim Löschen des Events:", error);
       return NextResponse.json(
         { error: "Event konnte nicht gelöscht werden." },

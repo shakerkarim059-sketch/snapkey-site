@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import CardTemplatePicker from "../../components/CardTemplatePicker";
+import VideoGuestbook from "../../components/VideoGuestbook";
 import {CARD_TEMPLATE_OPTIONS,DEFAULT_CARD_TEMPLATE,cardTemplate,isCardTemplate,templateOrderDescription,safeDesignTitle} from "../../../lib/snapkey-templates.mjs";
 import { useParams, useSearchParams } from "next/navigation";
 import { supabase } from "../../../lib/supabase";
@@ -1171,7 +1172,7 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
             <h1>{eventData.title || "Gemeinsames Album"}</h1>
 
             <p>
-              Gib den Zugangscode ein, um Fotos und Videos dieses Albums zu sehen.
+              Gib den Zugangscode ein, um Fotos und Videos dieses Albums zu sehen. Als Gast bleibst du auf diesem Gerät bis zu 30 Tage angemeldet, höchstens bis zum Ablauf des Albums. Falls du den Code vergessen hast, bitte den Gastgeber, den Album-Link mit Zugangscode erneut zu teilen.
             </p>
 
             <input
@@ -1281,6 +1282,7 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
 <button type="button" onClick={scrollToGallery} className="secondary-button">
   Galerie ansehen
 </button>
+{process.env.NEXT_PUBLIC_SNAPKEY_VIDEO_GUESTBOOK_ENABLED==="true"&&eventData.category==="Hochzeit"&&<a href="#video-gaestebuch" className="secondary-button">🎥 Videobotschaft hinterlassen</a>}
               </div>
             )}
 
@@ -1679,9 +1681,9 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
               <option value="Sonstiges">Sonstiges</option>
             </select>
 
-            <div className="form-grid two">
-              <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="input" />
-              <input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="input" />
+            <div className="form-grid two event-date-grid">
+              <label>Startdatum<input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="input" /></label>
+              <label>Enddatum (optional)<input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="input" /></label>
             </div>
 
             <textarea
@@ -1704,6 +1706,7 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
           </form>
         )}
 
+        {eventData?.setup_completed&&eventData.category==="Hochzeit"&&<VideoGuestbook key={slug} slug={slug} isAdmin={isAdmin} canInteract={canInteract} canExport={["legacy","active","permanent","export-only"].includes(retention.state)}/>}
         {eventData?.setup_completed && canInteract && (
           <>
 {filteredPhotos.length > 0 && (
@@ -2370,6 +2373,8 @@ function EventStyles() {
       }
 
       .hero-description {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
         max-width: 600px;
         margin: 20px 0 0;
         color: var(--text-secondary);
@@ -2858,6 +2863,10 @@ function EventStyles() {
       .form-grid.two {
         grid-template-columns: repeat(2, minmax(0, 1fr));
       }
+      .event-date-grid { min-width: 0; }
+      .event-date-grid label { display: grid; gap: 6px; min-width: 0; font-size: 13px; }
+      .event-date-grid input { box-sizing: border-box; min-width: 0; max-width: 100%; }
+      @media (max-width: 680px) { .form-grid.two.event-date-grid { grid-template-columns: minmax(0, 1fr); } }
 
       .summary-card {
         position: sticky;
