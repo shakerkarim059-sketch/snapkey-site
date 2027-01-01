@@ -1,6 +1,7 @@
 import {retentionEnabled,albumRetention,mayWriteMedia} from "../../../lib/album-retention.mjs";
 import { photoCommerceEnabled } from "../../../lib/release-controls.mjs";
 import { NextResponse } from "next/server";
+import {isPrintablePhoto} from "../../../lib/photo-order-selection.mjs";
 import { createClient } from "@supabase/supabase-js";
 import { getAccess, hasEventAccess } from "../../../lib/access-control.mjs";
 import { getProductPrice, BASE_PRINT_OPTIONS, FRAME_OPTIONS } from "../../../lib/pricing";
@@ -106,6 +107,8 @@ export async function POST(request) {
         { status: 400 }
       );
     }
+
+    if (photoRows.some(photo => !isPrintablePhoto(photo))) return NextResponse.json({error:"Videodateien können nicht als Fotoabzug bestellt werden."},{status:400});
 
     const { data: createdOrder, error: orderError } = await supabase
       .from("orders")

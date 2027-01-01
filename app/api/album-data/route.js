@@ -1,5 +1,6 @@
 import {retentionEnabled,albumRetention,mayReadMedia,mayWriteMedia,signedMediaTtl} from "../../../lib/album-retention.mjs";
 import { NextResponse } from "next/server";
+import {photoCommerceEnabled} from "../../../lib/release-controls.mjs";
 import { createClient } from "@supabase/supabase-js";
 import { randomUUID } from "node:crypto";
 import {ensurePhotoPreview,thumbnailsEnabled} from "../../../lib/photo-preview.mjs";
@@ -60,7 +61,7 @@ export async function GET(request) {
     const auth = await authorizedEvent(request,slug);
     if (!auth) return denied();
     if(auth.retention.state!=="legacy" && auth.role==="guest" && !mayReadMedia(auth.retention,auth.role)) return result({error:"Dieses Album ist noch nicht freigeschaltet oder abgelaufen."},403);
-    return result({event:auth.event,role:auth.role,retention:auth.retention,...await readGallery(auth.event,auth.retention,auth.role)});
+    return result({event:auth.event,role:auth.role,retention:auth.retention,photoOrdersAvailable:auth.event.setup_completed===true && mayWriteMedia(auth.retention) && photoCommerceEnabled(),...await readGallery(auth.event,auth.retention,auth.role)});
   } catch {return failed();}
 }
 export async function POST(request) {

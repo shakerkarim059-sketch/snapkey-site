@@ -8,6 +8,7 @@ import { useParams, useSearchParams } from "next/navigation";
 import { supabase } from "../../../lib/supabase";
 import {siteImage} from "../../../lib/site-images.mjs";
 import {makeAlbumZipPart} from "../../../lib/album-zip.mjs";
+import {isPrintablePhoto, normalizePhotoIds, selectedPrintPhotos, photoOrderLabel, MAX_PHOTO_ORDER_ITEMS} from "../../../lib/photo-order-selection.mjs";
 import {
   SIZE_OPTIONS,
   FRAME_OPTIONS,
@@ -19,7 +20,7 @@ const LOCAL_LIKE_STORAGE_KEY = "family-photo-liked-map";
 const LOCAL_SELECTED_PHOTOS_KEY = "snapkey-selected-photos-map";
 const LOCAL_SNAPKEY_ORDER_FORM_KEY = "snapkey-order-form-map";
 
-import { EVENT_FEE_CENTS, SNAPKEY_TYPES, snapkeyPrice, euro } from "../../../lib/snapkey-pricing.mjs";
+import { EVENT_FEE_CENTS, SNAPKEY_TYPES, snapkeyCartPrice, snapkeyMinimums, cartMinimumViolations, euro } from "../../../lib/snapkey-pricing.mjs";
 
 
 const KEY_TYPES = {
@@ -62,8 +63,8 @@ const LEGACY_DESIGN_OPTIONS = [
   { id: "custom", name: "Eigenes Design", icon: "🎨", text: "Bild hochladen oder Idee beschreiben" },
 ];
 
+const MOQ=snapkeyMinimums();
 const DESIGN_OPTIONS = [...CARD_TEMPLATE_OPTIONS,...LEGACY_DESIGN_OPTIONS];
-const PACKAGE_OPTIONS = [10, 25, 50, 100];
 
 export default function EventPage() {
   const params = useParams();
@@ -81,6 +82,8 @@ export default function EventPage() {
   const [eventNotFound, setEventNotFound] = useState(false);
 
   const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [photoOrdersAvailable, setPhotoOrdersAvailable] = useState(false);
+  const canPreparePhotoOrder = isAuthenticated && !!eventData?.setup_completed && canInteract;
   const [isAdmin, setIsAdmin] = useState(false);
   const [passwordInput, setPasswordInput] = useState("");
   const [loginError, setLoginError] = useState("");
@@ -103,9 +106,8 @@ const [resendingAdminCode, setResendingAdminCode] = useState(false);
   const [likingPhotoId, setLikingPhotoId] = useState(null);
   const [submittingCommentPhotoId, setSubmittingCommentPhotoId] = useState(null);
 
-  const [selectedKeyType, setSelectedKeyType] = useState("standard");
-  const [selectedQuantity, setSelectedQuantity] = useState(25);
-  const [customQuantity, setCustomQuantity] = useState("");
+  const [quantities,setQuantities]=useState({basic:0,standard:25,premium:0});
+  const hasCards=Number(quantities.standard)>0;
 
   const [selectedDesign, setSelectedDesign] = useState(DEFAULT_CARD_TEMPLATE);
   const [designTitle,setDesignTitle]=useState(null);
@@ -136,7 +138,7 @@ const [resendingAdminCode, setResendingAdminCode] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [selectedPhotoIndex, setSelectedPhotoIndex] = useState(0);
 const [selectedPhotoIds, setSelectedPhotoIds] = useState([]);
-const [selectedPhotosLoaded, setSelectedPhotosLoaded] = useState(false);
+const [selectionAlbumId, setSelectionAlbumId] = useState(null);
 const [cartOpen, setCartOpen] = useState(false);
 
   const [photoOrderOptions, setPhotoOrderOptions] = useState({});
@@ -165,15 +167,19 @@ const [cartOpen, setCartOpen] = useState(false);
   const cameraInputRef = useRef(null);
   const customDesignInputRef = useRef(null);
   const galleryRef = useRef(null);
+  const cartCloseRef = useRef(null);
+  const orderButtonRef = useRef(null);
   const uploadRef = useRef(null);
   const touchStartX = useRef(0);
   const touchEndX = useRef(0);
 
   useEffect(() => {
     if (!slug) return;
-    setDesignTitle(null);setDesignDate("");setCustomDesignFile(null);setCustomDesignNote("");setWantsDesignConsulting(false);
+    setQuantities({basic:0,standard:25,premium:0});setSelectedDesign(DEFAULT_CARD_TEMPLATE);setDesignTitle(null);setDesignDate("");setCustomDesignFile(null);setCustomDesignNote("");setWantsDesignConsulting(false);
     setIsAuthenticated(false);
+    setPhotoOrdersAvailable(false);
     setIsAdmin(false);
+    setSelectionAlbumId(null);setSelectedPhotoIds([]);setPhotoOrderOptions({});setCartOpen(false);setLightboxOpen(false);
     setPhotos([]); setPhotoLikes([]); setPhotoComments([]);
     fetchEventBySlug();
   }, [slug]);
@@ -198,45 +204,43 @@ const [cartOpen, setCartOpen] = useState(false);
 
 useEffect(() => {
   if (!eventData?.id || typeof window === "undefined") return;
-
+  const albumId = String(eventData.id);
+  let storedIds = [];
   try {
     const raw = window.localStorage.getItem(LOCAL_SELECTED_PHOTOS_KEY);
-    const storedMap = raw ? JSON.parse(raw) : {};
-    const storedIds = storedMap[String(eventData.id)] || [];
-
-    if (Array.isArray(storedIds)) {
-      setSelectedPhotoIds(storedIds);
-    }
+    storedIds = normalizePhotoIds((raw ? JSON.parse(raw) : {})[albumId]);
   } catch (error) {
     console.error("Gespeicherte Bildauswahl konnte nicht geladen werden:", error);
   }
-
-  setSelectedPhotosLoaded(true);
+  setSelectedPhotoIds(storedIds);
+  setSelectionAlbumId(albumId);
 }, [eventData?.id]);
 
 useEffect(() => {
-  if (!eventData?.id || typeof window === "undefined") return;
-  if (!selectedPhotosLoaded) return;
-
+  if (!eventData?.id || typeof window === "undefined" || selectionAlbumId !== String(eventData.id)) return;
   try {
     const raw = window.localStorage.getItem(LOCAL_SELECTED_PHOTOS_KEY);
     const storedMap = raw ? JSON.parse(raw) : {};
-
-    storedMap[String(eventData.id)] = selectedPhotoIds;
-
-    window.localStorage.setItem(
-      LOCAL_SELECTED_PHOTOS_KEY,
-      JSON.stringify(storedMap)
-    );
+    storedMap[String(eventData.id)] = normalizePhotoIds(selectedPhotoIds);
+    window.localStorage.setItem(LOCAL_SELECTED_PHOTOS_KEY, JSON.stringify(storedMap));
   } catch (error) {
     console.error("Bildauswahl konnte nicht gespeichert werden:", error);
   }
-}, [selectedPhotoIds, eventData?.id, selectedPhotosLoaded]);
-  
+}, [selectedPhotoIds, eventData?.id, selectionAlbumId]);
+
+useEffect(() => {
+  // Allow the review panel to open, but never start a purchase without it.
+  if (!canPreparePhotoOrder) setCartOpen(false);
+}, [canPreparePhotoOrder]);
+
+useEffect(() => {
+  if (cartOpen) cartCloseRef.current?.focus();
+}, [cartOpen]);
+
   useEffect(() => {
     function handleKeyDown(e) {
       if (cartOpen && e.key === "Escape") {
-        setCartOpen(false);
+        closeCart();
         return;
       }
 
@@ -249,7 +253,7 @@ useEffect(() => {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [lightboxOpen, selectedPhotoIndex, cartOpen, photos]);
+  }, [lightboxOpen, selectedPhotoIndex, cartOpen, photos, submittingOrder]);
 
   useEffect(() => {
     if (typeof document !== "undefined") {
@@ -291,7 +295,7 @@ useEffect(() => {
     try {
       const response=await fetch("/api/album-data?slug="+encodeURIComponent(slug), {cache:"no-store",credentials:"same-origin"});
       if(response.status===401) {
-        setIsAuthenticated(false); setIsAdmin(false);
+        setIsAuthenticated(false); setPhotoOrdersAvailable(false); setIsAdmin(false);
         setEventData({slug,title:"Gemeinsames Album"});
         setPhotos([]);setPhotoLikes([]);setPhotoComments([]);
         return;
@@ -300,9 +304,9 @@ useEffect(() => {
       const data=await response.json();
       setEventData(data.event);setRetention(data.retention||{state:"legacy",expiresAt:null,exportUntil:null});if(!background)fillEditForm(data.event);
       setPhotos(data.photos||[]);setPhotoLikes(data.likes||[]);setPhotoComments(data.comments||[]);
-      setIsAuthenticated(true);setIsAdmin(data.role==="admin");
+      setIsAuthenticated(true);setPhotoOrdersAvailable(data.photoOrdersAvailable===true);setIsAdmin(data.role==="admin");
     } catch (error) {
-      setIsAuthenticated(false);setIsAdmin(false);setPhotos([]);setPhotoLikes([]);setPhotoComments([]);
+      setIsAuthenticated(false);setPhotoOrdersAvailable(false);setIsAdmin(false);setPhotos([]);setPhotoLikes([]);setPhotoComments([]);
       setEventData({slug,title:"Gemeinsames Album"});
       setLoginError(error.message);
     } finally {if(!background)setLoadingEvent(false);}
@@ -445,6 +449,7 @@ async function handleResendAdminCode() {
     }
 
     setIsAuthenticated(false);
+    setPhotoOrdersAvailable(false);
     setIsAdmin(false);
     setPasswordInput("");
     setEditingEventId(null);
@@ -692,13 +697,14 @@ async function handleResendAdminCode() {
   }
 
   async function handleSubmitOrder() {
+    if (submittingOrder || !cartOpen || !canPreparePhotoOrder || !photoOrdersAvailable) return;
     if (!eventData?.id) {
       alert("Event nicht gefunden.");
       return;
     }
 
-    if (selectedPhotos.length === 0) {
-      alert("Bitte zuerst Bilder auswählen.");
+    if (selectedPhotos.length === 0 || selectedPhotos.length > MAX_PHOTO_ORDER_ITEMS) {
+      alert(`Bitte 1 bis ${MAX_PHOTO_ORDER_ITEMS} Fotos auswählen.`);
       return;
     }
 
@@ -804,6 +810,14 @@ async function handleResendAdminCode() {
     setSelectedDesign(next);
   }
 
+  function changeQuantity(key,value) {
+    if(value!==""&&(!/^\d+$/.test(String(value))||Number(value)>10000))return;
+    if(key==="standard"){
+      if(Number(value)>0&&!hasCards&&!isCardTemplate(selectedDesign)&&selectedDesign!=="custom")chooseDesign(DEFAULT_CARD_TEMPLATE);
+      if(Number(value)===0&&hasCards&&isCardTemplate(selectedDesign))chooseDesign("modern");
+    }
+    setQuantities(prev=>({...prev,[key]:value===""?"":Number(value)}));
+  }
   function getDesignVariantForOrder() {
     const selected = DESIGN_OPTIONS.find((item) => item.id === selectedDesign);
     const base = selected?.name || "Modern";
@@ -859,13 +873,15 @@ async function handleResendAdminCode() {
         return;
       }
 
-      const parsedQuantity = customQuantity ? Number(customQuantity) : selectedQuantity;
-
-      const requestedPrice = snapkeyPrice(selectedKeyType,parsedQuantity);
+      const requestedQuantities=Object.fromEntries(Object.entries(quantities).map(([key,value])=>[key,Number(value)]));
+      const requestedPrice = snapkeyCartPrice(requestedQuantities);
       if (!requestedPrice) {
         alert("Bitte eine gültige Menge wählen.");
         return;
       }
+
+      const violations=cartMinimumViolations(requestedPrice,MOQ.minimums);
+      if(violations.length){alert(violations.map(v=>`${KEY_TYPES[v.keyType].name}: mindestens ${v.minimum} Stück`).join("; "));return;}
 
       if (!snapkeyCustomerName.trim()) {
         alert("Bitte deinen Namen eingeben.");
@@ -883,14 +899,13 @@ async function handleResendAdminCode() {
       }
 
       if(activeTemplate&&!safeDesignTitle(designTitle??eventData?.title)){alert("Bitte gib einen Aufdruck ein.");return;}
-      if(activeTemplate&&selectedKeyType!=="standard"){alert("Bitte wähle eine passende Variante für deinen Snapkey-Typ.");return;}
+      if(activeTemplate&&!hasCards){alert("Bitte wähle eine passende Variante für deinen Snapkey-Typ.");return;}
       if(activeTemplate?.photoSlot&&!customDesignFile&&!customDesignNote.trim()){alert("Bitte lade ein Foto hoch oder beschreibe deine gewünschte Gestaltung.");return;}
       setSubmittingSnapkeyOrder(true);
 
       const orderPayload = {
           eventId: eventData.id,
-          keyType: selectedKeyType,
-          quantity: parsedQuantity,
+          quantities: requestedQuantities,
           expectedTotalCents: requestedPrice.total,
           designVariant: getDesignVariantForOrder(),
           customerName: snapkeyCustomerName,
@@ -985,29 +1000,37 @@ async function handleResendAdminCode() {
   }
 
   function togglePhotoSelection(photoId) {
-    setSelectedPhotoIds((prev) => {
-      const isSelected = prev.includes(photoId);
-
-      if (isSelected) {
-        setPhotoOrderOptions((current) => {
-          const updated = { ...current };
-          delete updated[photoId];
-          return updated;
-        });
-
-        return prev.filter((id) => id !== photoId);
-      }
-
-      setPhotoOrderOptions((current) => ({
-        ...current,
-        [photoId]: {
-          printOption: "13x18",
-          frameOption: "none",
-        },
-      }));
-
-      return [...prev, photoId];
+    if (!canPreparePhotoOrder || submittingOrder) return;
+    const id = String(photoId);
+    if (!photos.some(photo => String(photo.id) === id && isPrintablePhoto(photo))) return;
+    const selected = selectedPhotoIds.includes(id);
+    if (!selected && selectedPhotos.length >= MAX_PHOTO_ORDER_ITEMS) {
+      alert(`Du kannst bis zu ${MAX_PHOTO_ORDER_ITEMS} Fotos pro Bestellung auswählen.`);
+      return;
+    }
+    setSelectedPhotoIds(prev => {
+      const validIds=selectedPrintPhotos(photos,prev).map(photo=>String(photo.id));
+      return validIds.includes(id) ? validIds.filter(value=>value!==id) : normalizePhotoIds([...validIds,id]);
     });
+    if (selected) {
+      setPhotoOrderOptions(current => {
+        const updated = {...current}; delete updated[id]; return updated;
+      });
+    } else {
+      setPhotoOrderOptions(current => ({...current, [id]: {printOption: "13x18", frameOption: "none"}}));
+    }
+  }
+
+  function openPhotoCart() {
+    if (!canPreparePhotoOrder || !selectedPhotos.length) return;
+    setLightboxOpen(false);
+    setCartOpen(true);
+  }
+
+  function closeCart() {
+    if (submittingOrder) return;
+    setCartOpen(false);
+    window.requestAnimationFrame(() => orderButtonRef.current?.focus({preventScroll:true}));
   }
 
   function openLightbox(index) {
@@ -1119,13 +1142,13 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
     });
   }, [photos, selectedYearFilter, selectedMonthFilter]);
 
-  const finalQuantity = customQuantity ? Number(customQuantity) : selectedQuantity;
-  const selectedKey = KEY_TYPES[selectedKeyType];
-  const setupPrice = snapkeyPrice(selectedKeyType,finalQuantity);
+  const setupPrice = snapkeyCartPrice(Object.fromEntries(Object.entries(quantities).map(([key,value])=>[key,Number(value)])));
 
-  const selectedPhotos = filteredPhotos.filter((photo) =>
-    selectedPhotoIds.includes(photo.id)
-  );
+  const minimumViolations=cartMinimumViolations(setupPrice,MOQ.minimums);
+
+  const selectedPhotos = selectedPrintPhotos(photos, selectedPhotoIds);
+  const hasPhotoOrderSelection = canPreparePhotoOrder && selectedPhotos.length > 0;
+  const orderSelectionLabel = photoOrderLabel(selectedPhotos.length);
 
   const totalPriceInCent = selectedPhotos.reduce((sum, photo) => {
     const options = photoOrderOptions[photo.id] || {
@@ -1136,7 +1159,6 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
     return sum + (getProductPrice(options.printOption, options.frameOption) || 0);
   }, 0);
 
-  const totalPrice = totalPriceInCent / 100;
 
   const coverPhoto = photos.length > 0 ? photos[0] : null;
   const currentPhoto = filteredPhotos[selectedPhotoIndex];
@@ -1227,7 +1249,7 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
   }
 
   return (
-    <main className="event-page">
+    <main className={`event-page${hasPhotoOrderSelection ? " has-photo-order-selection" : ""}`}>
       <EventStyles />
 
       <section className="event-shell">
@@ -1372,18 +1394,12 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
             <div className="setup-layout">
               <div className="setup-main">
                 <section className="setup-section">
-                  <div className="section-label">1. Snapkey auswählen</div>
+                  <div className="section-label">1. Snapkeys kombinieren</div>
 
+                  <p className="section-help">Wähle die Stückzahl je Variante frei. Alle Snapkeys führen zum selben Album. Nicht benötigte Varianten bleiben auf 0.</p>
                   <div className="snapkey-grid">
                     {Object.entries(KEY_TYPES).map(([key, item]) => (
-                      <button
-                        type="button"
-                        key={key}
-                        onClick={() => {setSelectedKeyType(key);if(key!=="standard"&&isCardTemplate(selectedDesign))chooseDesign("modern");if(key==="standard"&&!isCardTemplate(selectedDesign)&&selectedDesign!=="custom")chooseDesign(DEFAULT_CARD_TEMPLATE);}}
-                        className={`snapkey-card ${selectedKeyType === key ? "selected" : ""} ${
-                          item.featured ? "featured" : ""
-                        }`}
-                      >
+                      <article key={key} className={`snapkey-card ${Number(quantities[key])>0?"selected":""} ${item.featured?"featured":""}`}>
                         <div className="snapkey-image">
                           <img {...siteImage(item.image)} sizes="(max-width: 680px) 92vw, 30vw" loading="lazy" decoding="async" alt={item.name} />
                           <span>{item.label}</span>
@@ -1402,8 +1418,16 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
                               <span key={point}>{point}</span>
                             ))}
                           </div>
+                          <div style={{display:"flex",alignItems:"center",gap:8,marginTop:16}}>
+                            <button type="button" aria-label={`${item.name}: ein Stück weniger`} disabled={Number(quantities[key])===0} onClick={()=>changeQuantity(key,Number(quantities[key])<=MOQ.minimums[key]?0:Number(quantities[key])-1)} className="secondary-button" style={{padding:"9px 14px"}}>−</button>
+                            <input type="number" min="0" max="10000" step="1" inputMode="numeric" aria-label={`${item.name} Stückzahl`} className="input" value={quantities[key]} onChange={e=>changeQuantity(key,e.target.value)} onBlur={()=>{if(quantities[key]==="")changeQuantity(key,0)}} style={{minWidth:0,flex:1,textAlign:"center"}}/>
+                            <button type="button" aria-label={`${item.name}: ein Stück mehr`} disabled={Number(quantities[key])>=10000} onClick={()=>changeQuantity(key,Number(quantities[key])===0?MOQ.minimums[key]:Number(quantities[key])+1)} className="secondary-button" style={{padding:"9px 14px"}}>+</button>
+                          </div>
+                          <small style={{display:"block",marginTop:8}}>{key==="standard"?`${MOQ.confirmed[key]?"":"Vorläufige "}Mindestbestellmenge: ${MOQ.minimums[key]} Karten. Deine Karten werden individuell für dein Event produziert, daher gibt es eine Mindestauflage.`:MOQ.confirmed[key]?`Mindestbestellmenge: ${MOQ.minimums[key]} Stück. Diese Menge ist für die individuelle Fertigung je Event erforderlich.`:"Mindestmenge wird vor Verkaufsstart bestätigt"}</small>
+                          {Number(quantities[key])>0&&Number(quantities[key])<MOQ.minimums[key]&&<p role="alert" style={{color:"#9d2929"}}>{key==="standard"?`Für die individuelle Kartenfertigung benötigen wir mindestens ${MOQ.minimums[key]} Karten. Wähle ${MOQ.minimums[key]} oder mehr oder verzichte auf Karten (0).`:`Für die Fertigung bitte mindestens ${MOQ.minimums[key]} Stück wählen oder diese Variante weglassen (0).`}</p>}
+                          <small style={{display:"block",marginTop:8}}>Zwischensumme: {euro(SNAPKEY_TYPES[key].price*Number(quantities[key]))}</small>
                         </div>
-                      </button>
+                      </article>
                     ))}
                   </div>
                 </section>
@@ -1411,9 +1435,10 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
                 <section className="setup-section">
                   <div className="section-label">2. Design auswählen</div>
 
-                  {selectedKeyType==="standard" ? <CardTemplatePicker selected={selectedDesign} onSelect={chooseDesign} title={designTitle??safeDesignTitle(eventData?.title)} onTitle={setDesignTitle} date={designDate} onDate={setDesignDate}/> : <p>Mini- und Holz-Snapkeys erhalten eine vereinfachte Gestaltung. Das endgültige Format wird mit dem Motiv abgestimmt.</p>}
+                  {hasCards && <p className="section-help">Ein gemeinsames Design für alle Karten in dieser Bestellung. Mini und Holz werden passend zum Event in ihrem jeweiligen Format gestaltet.</p>}
+                  {hasCards ? <CardTemplatePicker selected={selectedDesign} onSelect={chooseDesign} title={designTitle??safeDesignTitle(eventData?.title)} onTitle={setDesignTitle} date={designDate} onDate={setDesignDate}/> : <p>Mini- und Holz-Snapkeys erhalten eine vereinfachte Gestaltung. Das endgültige Format wird mit dem Motiv abgestimmt.</p>}
                   <div className="design-grid">
-                    {(selectedKeyType==="standard"?LEGACY_DESIGN_OPTIONS.filter(d=>d.id==="custom"):LEGACY_DESIGN_OPTIONS).map((design) => (
+                    {(hasCards?LEGACY_DESIGN_OPTIONS.filter(d=>d.id==="custom"):LEGACY_DESIGN_OPTIONS).map((design) => (
                       <button
                         type="button"
                         key={design.id}
@@ -1480,42 +1505,7 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
                 </section>
 
                 <section className="setup-section">
-                  <div className="section-label">3. Menge wählen</div>
-
-                  <div className="quantity-row">
-                    {PACKAGE_OPTIONS.map((qty) => (
-                      <button
-                        key={qty}
-                        type="button"
-                        onClick={() => {
-                          setSelectedQuantity(qty);
-                          setCustomQuantity("");
-                        }}
-                        className={
-                          selectedQuantity === qty && !customQuantity
-                            ? "quantity-button active"
-                            : "quantity-button"
-                        }
-                      >
-                        {qty} Gäste
-                        {qty === 25 && <small>Empfohlen</small>}
-                      </button>
-                    ))}
-                  </div>
-
-<div className="custom-quantity-wrap">
-  <input
-    type="number"
-    placeholder="Eigene Menge eingeben"
-    value={customQuantity}
-    onChange={(e) => setCustomQuantity(e.target.value)}
-    className="input"
-  />
-</div>
-                </section>
-
-                <section className="setup-section">
-                  <div className="section-label">4. Kontakt & Lieferung</div>
+                  <div className="section-label">3. Kontakt & Lieferung</div>
 
                   <p className="section-help">
                     Gib hier deine Kontaktdaten und Lieferadresse ein. Danach wirst du sicher zur Zahlung weitergeleitet.
@@ -1597,12 +1587,12 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
                   <strong>{euro(EVENT_FEE_CENTS)}</strong>
                 </div>
 
-                <div className="summary-line">
-                  <span>
-                    {selectedKey.name} × {finalQuantity}
-                  </span>
-                  <strong>{setupPrice ? euro(setupPrice.unit * finalQuantity) : "Ungültige Menge"}</strong>
-                </div>
+                {setupPrice?.items.map(item=><div className="summary-line" key={item.keyType}>
+                  <span>{KEY_TYPES[item.keyType].name} × {item.quantity}</span>
+                  <strong>{euro(item.unitPrice*item.quantity)}</strong>
+                </div>)}
+                {setupPrice&&<div className="summary-line"><span>Snapkeys gesamt</span><strong>{setupPrice.quantity} Stück</strong></div>}
+                {!setupPrice&&<p>Bitte wähle mindestens einen Snapkey (maximal 10.000 Stück insgesamt).</p>}
 
                 <div className="summary-line">
                   <span>Design</span>
@@ -1619,6 +1609,7 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
                   <strong>{setupPrice ? euro(setupPrice.total) : "Ungültige Menge"}</strong>
                 </div>
 
+                {minimumViolations.length>0&&<p role="alert" style={{color:"#9d2929"}}>Die gewählte Menge liegt unter der Mindestauflage für die individuelle Fertigung. Erhöhe die Stückzahl oder setze die Variante auf 0.</p>}
                 <div className="trust-box">
                   <div>✓ Snapkeys führen direkt zum privaten Album</div>
                   <div>✓ Gäste brauchen keine App</div>
@@ -1635,7 +1626,7 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
 
                 <button
                   type="button"
-                  disabled={submittingSnapkeyOrder||!setupPrice}
+                  disabled={submittingSnapkeyOrder||!setupPrice||minimumViolations.length>0}
                   onClick={handleSubmitSnapkeyOrder}
                   className="primary-button full"
                 >
@@ -1872,20 +1863,12 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
                   </p>
                 </div>
 
-                <button
-                  type="button"
-                  className={selectedPhotoIds.length ? "primary-button" : "secondary-button disabled"}
-                  onClick={() => {
-                    if (selectedPhotoIds.length === 0) {
-                      alert("Bitte zuerst Bilder auswählen.");
-                      return;
-                    }
-                    setCartOpen(true);
-                  }}
-                >
-                  {selectedPhotoIds.length} Bild{selectedPhotoIds.length === 1 ? "" : "er"} bestellen
-                </button>
+                {hasPhotoOrderSelection && <button type="button" className="primary-button" onClick={openPhotoCart}>{orderSelectionLabel}</button>}
               </div>
+              {filteredPhotos.some(isPrintablePhoto) && <p className="photo-order-hint">
+                <strong>Fotoabzüge:</strong> Wähle mit „+ Druck“ deine Lieblingsfotos aus. Format und Rahmen kannst du in der Bestellübersicht festlegen.
+                {!photoOrdersAvailable && <span>Fotobestellungen sind aktuell nicht verfügbar; du kannst deine Auswahl vorbereiten.</span>}
+              </p>}
 
               {loadingPhotos || loadingLikes || loadingComments ? (
                 <div className="center-card">Inhalte werden geladen...</div>
@@ -1895,16 +1878,21 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
                 <>
                 <div className="gallery-view-switch" aria-label="Galerieansicht"><button type="button" className="secondary-button" aria-pressed={galleryView==="grid"} onClick={()=>setGalleryView("grid")}>Raster · {filteredPhotos.length} Bilder</button><button type="button" className="secondary-button" aria-pressed={galleryView==="details"} onClick={()=>setGalleryView("details")}>Details & Kommentare</button></div>
                 {galleryView==="grid"?<div className="instant-grid" aria-label="Alle Fotos">
-                  {filteredPhotos.map((photo,index)=><button type="button" key={photo.id} className="instant-tile" onClick={()=>openLightbox(index)} aria-label={`Foto ${index+1} ansehen`}>
-                    {/\.(mp4|mov|webm|m4v)$/i.test(photo.file_name||"")?<span className="instant-video">▶ Video</span>:<img src={photo.preview_url||photo.signed_url||undefined} alt={photo.caption||`Foto ${index+1}`} width={480} height={480} loading={index<12?"eager":"lazy"} decoding="async" fetchPriority={index<6?"high":"auto"} onError={e=>{if(photo.preview_url&&photo.signed_url&&e.currentTarget.src!==photo.signed_url)e.currentTarget.src=photo.signed_url}}/>}
-                    {selectedPhotoIds.includes(String(photo.id))&&<span className="instant-selected">✓</span>}
-                  </button>)}
+                  {filteredPhotos.map((photo,index)=>{
+                    const selected = selectedPhotoIds.includes(String(photo.id)) && isPrintablePhoto(photo);
+                    return <div key={photo.id} className="instant-item">
+                      <button type="button" className="instant-tile" onClick={()=>openLightbox(index)} aria-label={`${isPrintablePhoto(photo)?"Foto":"Video"} ${index+1} ansehen`}>
+                        {!isPrintablePhoto(photo)?<span className="instant-video">▶ Video</span>:<img src={photo.preview_url||photo.signed_url||undefined} alt={photo.caption||`Foto ${index+1}`} width={480} height={480} loading={index<12?"eager":"lazy"} decoding="async" fetchPriority={index<6?"high":"auto"} onError={e=>{if(photo.preview_url&&photo.signed_url&&e.currentTarget.src!==photo.signed_url)e.currentTarget.src=photo.signed_url}}/>}
+                      </button>
+                      {isPrintablePhoto(photo) && <button type="button" className={`instant-print-select${selected?" selected":""}`} aria-pressed={selected} aria-label={`Foto ${index+1} ${selected?"aus der Druckauswahl entfernen":"für einen Fotoabzug auswählen"}`} onClick={()=>togglePhotoSelection(photo.id)}>{selected?"✓ Druck":"+ Druck"}</button>}
+                    </div>;
+                  })}
                 </div>:<div className="masonry-grid">
                   {filteredPhotos.map((photo, index) => {
                     const likesForPhoto = getLikesForPhoto(photo.id);
                     const commentsForPhoto = getCommentsForPhoto(photo.id);
                     const likedByThisBrowser = isPhotoLikedByThisBrowser(photo.id);
-                    const isSelected = selectedPhotoIds.includes(photo.id);
+                    const isSelected = selectedPhotoIds.includes(String(photo.id));
 
                     return (
                       <article key={photo.id} className={isSelected ? "photo-item selected" : "photo-item"}>
@@ -1917,9 +1905,9 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
                         />
 
                         <div className="photo-overlay-actions">
-                          <button type="button" onClick={() => togglePhotoSelection(photo.id)}>
-                            {isSelected ? "Ausgewählt ✓" : "Auswählen"}
-                          </button>
+                          {isPrintablePhoto(photo) && <button type="button" aria-pressed={isSelected} onClick={() => togglePhotoSelection(photo.id)}>
+                            {isSelected ? "Für Druck ausgewählt ✓" : "+ Für Druck auswählen"}
+                          </button>}
 
                           <button type="button" onClick={() => openLightbox(index)}>
                             Ansehen
@@ -2012,14 +2000,22 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
         )}
       </section>
 
-      {cartOpen && (
-        <div className="cart-backdrop" onClick={() => setCartOpen(false)}>
-          <div className="cart-panel" onClick={(e) => e.stopPropagation()}>
+      {hasPhotoOrderSelection && !cartOpen && !lightboxOpen && <aside className="photo-order-bar" aria-label="Ausgewählte Fotoabzüge">
+        <div className="photo-order-bar-summary" aria-live="polite">
+          <strong>{selectedPhotos.length} Foto{selectedPhotos.length===1?"":"s"} ausgewählt</strong>
+          <span>{photoOrdersAvailable ? "Format und Rahmen im nächsten Schritt" : "Auswahl ansehen · Bestellung derzeit nicht verfügbar"}</span>
+        </div>
+        <button ref={orderButtonRef} type="button" className="primary-button" onClick={openPhotoCart}>{orderSelectionLabel}</button>
+      </aside>}
+
+      {cartOpen && canPreparePhotoOrder && (
+        <div className="cart-backdrop" onClick={closeCart}>
+          <div className="cart-panel" role="dialog" aria-modal="true" aria-labelledby="photo-order-heading" onClick={(e) => e.stopPropagation()}>
             <div className="cart-handle" />
 
             <div className="cart-header">
-              <h3>Ausgewählte Bilder</h3>
-              <button type="button" onClick={() => setCartOpen(false)}>
+              <h3 id="photo-order-heading">Deine Fotoabzüge</h3>
+              <button ref={cartCloseRef} type="button" disabled={submittingOrder} aria-label="Bestellübersicht schließen" onClick={closeCart}>
                 ✕
               </button>
             </div>
@@ -2028,6 +2024,7 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
               <div className="center-card">Keine Bilder ausgewählt.</div>
             ) : (
               <>
+                {!photoOrdersAvailable && <p className="photo-order-hint" role="status">Fotobestellungen sind aktuell nicht verfügbar. Du kannst deine Auswahl und Formate vorbereiten; es wird nichts bestellt oder bezahlt.</p>}
                 <div className="cart-grid">
                   {selectedPhotos.map((photo) => {
                     const options = photoOrderOptions[photo.id] || {
@@ -2056,7 +2053,7 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
                               setPhotoOrderOptions((prev) => ({
                                 ...prev,
                                 [photo.id]: {
-                                  ...(prev[photo.id] || {}),
+                                  printOption: "13x18", frameOption: "none", ...(prev[photo.id] || {}),
                                   printOption: e.target.value,
                                 },
                               }))
@@ -2082,7 +2079,7 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
                               setPhotoOrderOptions((prev) => ({
                                 ...prev,
                                 [photo.id]: {
-                                  ...(prev[photo.id] || {}),
+                                  printOption: "13x18", frameOption: "none", ...(prev[photo.id] || {}),
                                   frameOption: e.target.value,
                                 },
                               }))
@@ -2097,7 +2094,7 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
                           </select>
 
                           <div className="cart-item-price">
-                            {(itemPriceInCent / 100).toFixed(2)} €
+                            {euro(itemPriceInCent)}
                           </div>
 
                           <button type="button" onClick={() => togglePhotoSelection(photo.id)} className="danger-button">
@@ -2109,7 +2106,7 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
                   })}
                 </div>
 
-                <section className="cart-order-card">
+                {photoOrdersAvailable && <section className="cart-order-card">
                   <h4>Erinnerungen bestellen</h4>
                   <p>
                     Gib hier deine Kontaktdaten und Lieferadresse ein. Deine ausgewählten Bilder werden mit Format- und Rahmenoptionen gespeichert.
@@ -2132,21 +2129,21 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
                     rows={4}
                     className="textarea"
                   />
-                </section>
+                </section>}
 
                 <div className="cart-footer">
                   <div>
-                    <small>{selectedPhotos.length} Bild{selectedPhotos.length === 1 ? "" : "er"} ausgewählt</small>
-                    <strong>{totalPrice.toFixed(2)} €</strong>
+                    <small>{selectedPhotos.length} Foto{selectedPhotos.length === 1 ? "" : "s"} ausgewählt</small>
+                    <strong>{euro(totalPriceInCent)}</strong>
                   </div>
 
                   <button
                     type="button"
                     onClick={handleSubmitOrder}
-                    disabled={submittingOrder}
+                    disabled={submittingOrder || !photoOrdersAvailable}
                     className="primary-button"
                   >
-                    {submittingOrder ? "Bestellung wird gespeichert..." : "Erinnerungen bestellen"}
+                    {submittingOrder ? "Bestellung wird vorbereitet..." : photoOrdersAvailable ? "Weiter zur sicheren Zahlung" : "Bestellung derzeit nicht verfügbar"}
                   </button>
                 </div>
               </>
@@ -2155,7 +2152,7 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
         </div>
       )}
 
-      {lightboxOpen && currentPhoto && (
+      {lightboxOpen && !cartOpen && currentPhoto && (
         <div className="lightbox-backdrop" onClick={closeLightbox}>
           <div
             className="lightbox-content"
@@ -2189,19 +2186,15 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
 
   {currentPhoto.caption && <p>{currentPhoto.caption}</p>}
 
-  <button
+  {canPreparePhotoOrder && isPrintablePhoto(currentPhoto) && <button
     type="button"
-    className={
-      selectedPhotoIds.includes(String(currentPhoto.id))
-        ? "primary-button lightbox-select-button"
-        : "secondary-button lightbox-select-button"
-    }
+    aria-pressed={selectedPhotoIds.includes(String(currentPhoto.id))}
+    className="secondary-button lightbox-select-button"
     onClick={() => togglePhotoSelection(currentPhoto.id)}
   >
-    {selectedPhotoIds.includes(String(currentPhoto.id))
-      ? "Ausgewählt ✓"
-      : "Bild zum Kaufen auswählen"}
-  </button>
+    {selectedPhotoIds.includes(String(currentPhoto.id)) ? "Für Druck ausgewählt ✓ · Entfernen" : "+ Foto für Druck auswählen"}
+  </button>}
+  {hasPhotoOrderSelection && <button type="button" className="primary-button lightbox-order-button" onClick={openPhotoCart}>{orderSelectionLabel}</button>}
 </div>
           </div>
         </div>
@@ -3871,6 +3864,35 @@ body {
 .lightbox-select-button {
   width: 100%;
   margin-top: 12px;
+}
+
+/* Photo-print selection: clear affordance while browsing, no order until review. */
+.photo-order-hint {margin:-8px 0 16px;padding:12px 14px;border:1px solid var(--border);border-radius:14px;background:var(--warm);color:var(--text-secondary);font-size:14px;line-height:1.45;}
+.photo-order-hint strong {color:var(--accent);}
+.photo-order-hint span {display:block;margin-top:5px;font-size:12px;}
+.instant-item {position:relative;min-width:0;}
+.instant-item .instant-tile {width:100%;}
+.instant-print-select {position:absolute;right:4px;bottom:4px;min-height:44px;min-width:44px;padding:0 6px;border:1px solid rgba(26,22,18,.2);border-radius:10px;background:rgba(255,255,255,.96);color:var(--accent);font-size:11px;font-weight:800;line-height:1;box-shadow:0 2px 6px rgba(0,0,0,.14);}
+.instant-print-select.selected {background:var(--accent);color:#fff;border-color:#fff;}
+.instant-print-select:focus-visible {outline:3px solid var(--gold);outline-offset:1px;}
+.event-page.has-photo-order-selection {padding-bottom:calc(145px + env(safe-area-inset-bottom, 0px));}
+.photo-order-bar {position:fixed;z-index:100;left:50%;transform:translateX(-50%);bottom:calc(12px + env(safe-area-inset-bottom, 0px));width:min(calc(100% - 24px),560px);display:flex;align-items:center;gap:12px;justify-content:space-between;padding:12px;border:1px solid var(--border);border-radius:20px;background:#fff;box-shadow:0 10px 38px rgba(26,22,18,.24);}
+.photo-order-bar-summary {display:grid;min-width:0;line-height:1.25;gap:4px;font-size:14px;}
+.photo-order-bar-summary span {font-size:12px;color:var(--text-secondary);}
+.photo-order-bar .primary-button {width:auto;min-width:0;flex-shrink:0;white-space:nowrap;min-height:48px;padding:0 16px;font-size:14px;}
+.lightbox-content {max-height:calc(100dvh - 36px - env(safe-area-inset-bottom, 0px));grid-template-rows:minmax(0,1fr) auto;overflow-y:auto;}
+.lightbox-content img,.lightbox-content video {max-height:min(65vh, calc(100dvh - 220px)) !important;min-height:0;}
+.lightbox-close {top:0;}
+.lightbox-footer {width:min(100%,440px);padding-bottom:env(safe-area-inset-bottom, 0px);}
+.lightbox-footer p {max-height:64px;overflow:auto;}
+.lightbox-order-button {width:100%;margin-top:8px;}
+.cart-panel {height:min(90dvh,920px);padding-bottom:calc(24px + env(safe-area-inset-bottom, 0px));}
+.cart-panel .photo-order-hint {margin:0 0 14px;}
+@media (max-width:520px) {
+  .photo-order-bar {gap:8px;padding:10px;}
+  .photo-order-bar-summary {font-size:12px;}
+  .photo-order-bar-summary span {font-size:11px;}
+  .photo-order-bar .primary-button {font-size:13px;padding:0 12px;}
 }
     `}</style>
   );
