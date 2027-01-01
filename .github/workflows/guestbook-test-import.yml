@@ -1,0 +1,35 @@
+name: Import verified video guestbook test
+on:
+  push:
+    branches: [snapkey-guestbook-test]
+    paths: ['.github/workflows/guestbook-test-import.yml']
+permissions:
+  contents: write
+jobs:
+  import:
+    if: github.ref == 'refs/heads/snapkey-guestbook-test'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify and apply exact test source
+        run: |
+          python3 - <<'PY'
+          import hashlib, zipfile, pathlib
+          archive = pathlib.Path('snapkey-guestbook-test-release.zip')
+          assert hashlib.sha256(archive.read_bytes()).hexdigest() == '14199b8caba243f7ef17ea661657cbcac42f06ca5ac2d5c61a7f19c2ae9ddb16'
+          expected = {'.env.example','app/api/delete-event/route.js','app/api/event-login/route.js','app/api/video-guestbook/route.js','app/components/VideoGuestbook.jsx','app/datenschutz/page.js','app/event/[slug]/page.js','app/page.js','lib/album-retention.mjs','lib/album-session.test.mjs','lib/video-guestbook.mjs','lib/video-guestbook.test.mjs','scripts/test-video-guestbook-api.mjs','supabase/migrations/20270101_private_video_guestbook.sql'}
+          with zipfile.ZipFile(archive) as z:
+              assert set(z.namelist()) == expected and len(z.namelist()) == len(expected)
+              for name in sorted(expected):
+                  target = pathlib.Path(name)
+                  target.parent.mkdir(parents=True, exist_ok=True)
+                  target.write_bytes(z.read(name))
+                  assert target.read_bytes() == z.read(name)
+          archive.unlink()
+          PY
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A -- .env.example app lib scripts supabase snapkey-guestbook-test-release.zip
+          git diff --cached --stat
+          git commit -m 'Apply verified private video guestbook test source'
+          git push origin HEAD:refs/heads/snapkey-guestbook-test
