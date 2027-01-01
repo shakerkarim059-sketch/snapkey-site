@@ -5,7 +5,7 @@ import {createServer} from "node:http";
 import {spawn} from "node:child_process";
 import {once} from "node:events";
 import {signToken} from "../lib/access-control.mjs";
-const apiPort=41411, appPort=41412, origin="http://127.0.0.1:"+appPort;
+const apiPort=Number(process.env.SNAPKEY_TEST_API_PORT||41411), appPort=Number(process.env.SNAPKEY_TEST_APP_PORT||41412), origin="http://127.0.0.1:"+appPort;
 const id="e0fe1051-49f6-483c-a0ef-51cf7e82098f", slug="synthetic-album", secret="synthetic-test-secret";
 const video={id:"synthetic-video",event_id:id,file_name:"video.mp4",file_path:"events/"+id+"/video.mp4",caption:null};
 let setup=true, writes=0;

@@ -107,6 +107,8 @@ const [resendingAdminCode, setResendingAdminCode] = useState(false);
   const [submittingCommentPhotoId, setSubmittingCommentPhotoId] = useState(null);
 
   const [quantities,setQuantities]=useState({basic:0,standard:25,premium:0});
+  const [setupStep,setSetupStep]=useState(1);
+  const setupSectionRef=useRef(null);
   const hasCards=Number(quantities.standard)>0;
 
   const [selectedDesign, setSelectedDesign] = useState(DEFAULT_CARD_TEMPLATE);
@@ -175,6 +177,7 @@ const [cartOpen, setCartOpen] = useState(false);
 
   useEffect(() => {
     if (!slug) return;
+    setSetupStep(1);
     setQuantities({basic:0,standard:25,premium:0});setSelectedDesign(DEFAULT_CARD_TEMPLATE);setDesignTitle(null);setDesignDate("");setCustomDesignFile(null);setCustomDesignNote("");setWantsDesignConsulting(false);
     setIsAuthenticated(false);
     setPhotoOrdersAvailable(false);
@@ -538,6 +541,7 @@ async function handleResendAdminCode() {
     });
 
     if (fileInputRef.current) fileInputRef.current.value = "";
+    if (newFiles.length) window.requestAnimationFrame(scrollToUpload);
   }
 
   function removeSelectedFile(indexToRemove) {
@@ -1064,6 +1068,16 @@ async function handleResendAdminCode() {
     if (diff < -50) showPrevPhoto();
   }
 
+  function goToSetupStep(next) {
+    if(next<1||next>3||submittingSnapkeyOrder)return;
+    setSetupStep(next);
+    window.requestAnimationFrame(()=>{
+      const heading=setupSectionRef.current?.querySelector(`[data-setup-step="${next}"] .setup-step-heading`);
+      heading?.focus({preventScroll:true});
+      heading?.scrollIntoView({behavior:"smooth",block:"start"});
+    });
+  }
+
   function scrollToUpload() {
     uploadRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
@@ -1145,6 +1159,14 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
   const setupPrice = snapkeyCartPrice(Object.fromEntries(Object.entries(quantities).map(([key,value])=>[key,Number(value)])));
 
   const minimumViolations=cartMinimumViolations(setupPrice,MOQ.minimums);
+  const validSetupQuantity=Boolean(setupPrice)&&minimumViolations.length===0;
+  const designStepError=activeTemplate&&!safeDesignTitle(designTitle??eventData?.title)
+    ?"Bitte gib einen Aufdruck ein."
+    :activeTemplate?.photoSlot&&!customDesignFile&&!customDesignNote.trim()
+      ?"Bitte lade dein eigenes Foto hoch oder beschreibe deine gewünschte Gestaltung."
+      :"";
+  const setupIsActive=isSetupMode&&isAdmin&&(canInteract||retention.state==="unpaid");
+  const emptySharedAlbum=Boolean(eventData?.setup_completed)&&canInteract&&!loadingPhotos&&photos.length===0;
 
   const selectedPhotos = selectedPrintPhotos(photos, selectedPhotoIds);
   const hasPhotoOrderSelection = canPreparePhotoOrder && selectedPhotos.length > 0;
@@ -1249,7 +1271,7 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
   }
 
   return (
-    <main className={`event-page${hasPhotoOrderSelection ? " has-photo-order-selection" : ""}`}>
+    <main className={`event-page${hasPhotoOrderSelection ? " has-photo-order-selection" : ""}${setupIsActive&&!eventData.setup_completed?" setup-in-progress":""}`}>
       <EventStyles />
 
       <section className="event-shell">
@@ -1286,8 +1308,8 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
 
             {eventData?.setup_completed && canInteract && (
               <div className="hero-actions">
-                <button type="button" onClick={scrollToUpload} className="primary-button">
-                  Fotos hochladen
+                <button type="button" onClick={emptySharedAlbum?()=>fileInputRef.current?.click():scrollToUpload} className="primary-button">
+                  {emptySharedAlbum?"Erstes Foto auswählen":"Fotos hochladen"}
                 </button>
 <button
   type="button"
@@ -1322,9 +1344,15 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
               <img src={coverPhoto.preview_url || coverPhoto.signed_url} alt="Album Cover" decoding="async" fetchPriority="high" />
             ) : (
               <div className="hero-placeholder">
-                <span>📸</span>
-                <strong>Noch keine Fotos</strong>
-                <small>Nach der Freischaltung können Gäste Erinnerungen hochladen.</small>
+                <span aria-hidden="true">📸</span>
+                {emptySharedAlbum ? <>
+                  <strong>Das erste Foto gehört euch.</strong>
+                  <small>Wähle ein Foto von deinem Handy oder halte einen Moment direkt mit der Kamera fest. Deine Erinnerungen erscheinen hier für alle angemeldeten Gäste.</small>
+
+                </> : <>
+                  <strong>{eventData.setup_completed?"Keine Fotos verfügbar":"Dein Album ist vorbereitet"}</strong>
+                  <small>{eventData.setup_completed?"Hier erscheinen die Bilder, sobald sie verfügbar sind.":"Nach der Freischaltung können Gäste Erinnerungen hochladen."}</small>
+                </>}
               </div>
             )}
           </div>
@@ -1368,8 +1396,8 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
           </section>
         )}
 
-        {isSetupMode && isAdmin && (canInteract || retention.state==="unpaid") && (
-          <section className="setup-card">
+        {setupIsActive && (
+          <section className="setup-card" ref={setupSectionRef} data-active-step={setupStep}>
             <div className="setup-hero">
               <div className="eyebrow">Snapkey Setup</div>
 
@@ -1383,18 +1411,22 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
                 Erinnerung und persönliches Detail in einem.
               </p>
 
-              <div className="progress-row">
+              {searchParams.get("mail")==="unconfirmed"&&<p className="setup-mail-notice" role="status">Die Bestätigungsmail wurde noch nicht bestätigt. Bewahre deine Zugangscodes auf – du kannst die Einrichtung trotzdem fortsetzen.</p>}
+              <div className="progress-row setup-desktop-progress">
                 <span>✓ Event erstellt</span>
                 <span>✓ Album vorbereitet</span>
                 <span className="active">Snapkeys wählen</span>
                 <span>Zahlung</span>
               </div>
+              <ol className="setup-mobile-progress" aria-label="Bestellfortschritt">
+                {["Snapkeys","Design","Lieferung"].map((label,index)=><li key={label} aria-current={setupStep===index+1?"step":undefined} className={setupStep===index+1?"current":setupStep>index+1?"done":""}><span>{setupStep>index+1?"✓":index+1}</span>{label}</li>)}
+              </ol>
             </div>
 
             <div className="setup-layout">
               <div className="setup-main">
-                <section className="setup-section">
-                  <div className="section-label">1. Snapkeys kombinieren</div>
+                <section className="setup-section" data-setup-step="1">
+                  <h3 className="section-label setup-step-heading" tabIndex={-1}>1. Snapkeys kombinieren</h3>
 
                   <p className="section-help">Wähle die Stückzahl je Variante frei. Alle Snapkeys führen zum selben Album. Nicht benötigte Varianten bleiben auf 0.</p>
                   <div className="snapkey-grid">
@@ -1418,22 +1450,22 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
                               <span key={point}>{point}</span>
                             ))}
                           </div>
-                          <div style={{display:"flex",alignItems:"center",gap:8,marginTop:16}}>
+                          <div className="snapkey-quantity-controls">
                             <button type="button" aria-label={`${item.name}: ein Stück weniger`} disabled={Number(quantities[key])===0} onClick={()=>changeQuantity(key,Number(quantities[key])<=MOQ.minimums[key]?0:Number(quantities[key])-1)} className="secondary-button" style={{padding:"9px 14px"}}>−</button>
                             <input type="number" min="0" max="10000" step="1" inputMode="numeric" aria-label={`${item.name} Stückzahl`} className="input" value={quantities[key]} onChange={e=>changeQuantity(key,e.target.value)} onBlur={()=>{if(quantities[key]==="")changeQuantity(key,0)}} style={{minWidth:0,flex:1,textAlign:"center"}}/>
                             <button type="button" aria-label={`${item.name}: ein Stück mehr`} disabled={Number(quantities[key])>=10000} onClick={()=>changeQuantity(key,Number(quantities[key])===0?MOQ.minimums[key]:Number(quantities[key])+1)} className="secondary-button" style={{padding:"9px 14px"}}>+</button>
                           </div>
-                          <small style={{display:"block",marginTop:8}}>{key==="standard"?`${MOQ.confirmed[key]?"":"Vorläufige "}Mindestbestellmenge: ${MOQ.minimums[key]} Karten. Deine Karten werden individuell für dein Event produziert, daher gibt es eine Mindestauflage.`:MOQ.confirmed[key]?`Mindestbestellmenge: ${MOQ.minimums[key]} Stück. Diese Menge ist für die individuelle Fertigung je Event erforderlich.`:"Mindestmenge wird vor Verkaufsstart bestätigt"}</small>
+                          <small className="snapkey-minimum-note">{key==="standard"?`${MOQ.confirmed[key]?"":"Vorläufige "}Mindestbestellmenge: ${MOQ.minimums[key]} Karten. Deine Karten werden individuell für dein Event produziert, daher gibt es eine Mindestauflage.`:MOQ.confirmed[key]?`Mindestbestellmenge: ${MOQ.minimums[key]} Stück. Diese Menge ist für die individuelle Fertigung je Event erforderlich.`:"Mindestmenge wird vor Verkaufsstart bestätigt"}</small>
                           {Number(quantities[key])>0&&Number(quantities[key])<MOQ.minimums[key]&&<p role="alert" style={{color:"#9d2929"}}>{key==="standard"?`Für die individuelle Kartenfertigung benötigen wir mindestens ${MOQ.minimums[key]} Karten. Wähle ${MOQ.minimums[key]} oder mehr oder verzichte auf Karten (0).`:`Für die Fertigung bitte mindestens ${MOQ.minimums[key]} Stück wählen oder diese Variante weglassen (0).`}</p>}
-                          <small style={{display:"block",marginTop:8}}>Zwischensumme: {euro(SNAPKEY_TYPES[key].price*Number(quantities[key]))}</small>
+                          <small className="snapkey-subtotal">Zwischensumme: {euro(SNAPKEY_TYPES[key].price*Number(quantities[key]))}</small>
                         </div>
                       </article>
                     ))}
                   </div>
                 </section>
 
-                <section className="setup-section">
-                  <div className="section-label">2. Design auswählen</div>
+                <section className="setup-section" data-setup-step="2">
+                  <h3 className="section-label setup-step-heading" tabIndex={-1}>2. Design auswählen</h3>
 
                   {hasCards && <p className="section-help">Ein gemeinsames Design für alle Karten in dieser Bestellung. Mini und Holz werden passend zum Event in ihrem jeweiligen Format gestaltet.</p>}
                   {hasCards ? <CardTemplatePicker selected={selectedDesign} onSelect={chooseDesign} title={designTitle??safeDesignTitle(eventData?.title)} onTitle={setDesignTitle} date={designDate} onDate={setDesignDate}/> : <p>Mini- und Holz-Snapkeys erhalten eine vereinfachte Gestaltung. Das endgültige Format wird mit dem Motiv abgestimmt.</p>}
@@ -1504,8 +1536,8 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
                   )}
                 </section>
 
-                <section className="setup-section">
-                  <div className="section-label">3. Kontakt & Lieferung</div>
+                <section className="setup-section" data-setup-step="3">
+                  <h3 className="section-label setup-step-heading" tabIndex={-1}>3. Kontakt & Lieferung</h3>
 
                   <p className="section-help">
                     Gib hier deine Kontaktdaten und Lieferadresse ein. Danach wirst du sicher zur Zahlung weitergeleitet.
@@ -1579,7 +1611,7 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
                 </section>
               </div>
 
-              <aside className="summary-card">
+              <aside className="summary-card" data-setup-summary>
                 <div className="summary-title">Deine Bestellung</div>
 
                 <div className="summary-line">
@@ -1635,6 +1667,15 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
                     : "Weiter zur Zahlung"}
                 </button>
               </aside>
+            </div>
+            <div className="setup-mobile-navigation" aria-label="Bestellung Schritte">
+              {setupStep>1&&<button type="button" className="secondary-button setup-back" disabled={submittingSnapkeyOrder} onClick={()=>goToSetupStep(setupStep-1)}>← Zurück</button>}
+              <div className="setup-mobile-total"><small>Gesamt inkl. Versand</small><strong>{setupPrice?euro(setupPrice.total):"–"}</strong></div>
+              {setupStep===1&&<button type="button" className="primary-button" disabled={!validSetupQuantity} onClick={()=>goToSetupStep(2)}>Weiter: Design</button>}
+              {setupStep===2&&<button type="button" className="primary-button" disabled={Boolean(designStepError)||!validSetupQuantity} onClick={()=>goToSetupStep(3)}>Weiter: Lieferung</button>}
+              {setupStep===3&&<button type="button" className="secondary-button setup-review" onClick={()=>setupSectionRef.current?.querySelector("[data-setup-summary]")?.scrollIntoView({behavior:"smooth",block:"start"})}>Zur Übersicht ↓</button>}
+              {setupStep===1&&!validSetupQuantity&&<p role="status" className="setup-nav-hint">{minimumViolations.length?"Bitte beachte die Mindestmengen oben.":"Wähle mindestens einen Snapkey (max. 10.000 Stück)."}</p>}
+              {setupStep===2&&designStepError&&<p role="status" className="setup-nav-hint">{designStepError}</p>}
             </div>
           </section>
         )}
@@ -1805,7 +1846,7 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
               <button
                 type="submit"
                 onClick={handlePhotoUpload}
-                disabled={uploadingPhoto}
+                disabled={uploadingPhoto||selectedFiles.length===0}
                 className="primary-button"
               >
 {uploadingPhoto
@@ -1873,7 +1914,12 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
               {loadingPhotos || loadingLikes || loadingComments ? (
                 <div className="center-card">Inhalte werden geladen...</div>
               ) : filteredPhotos.length === 0 ? (
-                <div className="center-card">Noch keine Fotos in diesem Album.</div>
+                photos.length===0 ? <div className="center-card empty-gallery">
+                  <strong>Hier entsteht euer gemeinsames Fotoalbum.</strong>
+                  <p>Sei der erste Gast, der eine Erinnerung teilt. Wähle Fotos von deinem Handy oder nutze direkt die Kamera.</p>
+                  <button type="button" className="primary-button" onClick={()=>fileInputRef.current?.click()}>Fotos auswählen</button>
+                  <button type="button" className="secondary-button" onClick={()=>cameraInputRef.current?.click()}>Kamera öffnen</button>
+                </div> : <div className="center-card">Keine Fotos im gewählten Zeitraum. Wähle einen anderen Zeitraum.</div>
               ) : (
                 <>
                 <div className="gallery-view-switch" aria-label="Galerieansicht"><button type="button" className="secondary-button" aria-pressed={galleryView==="grid"} onClick={()=>setGalleryView("grid")}>Raster · {filteredPhotos.length} Bilder</button><button type="button" className="secondary-button" aria-pressed={galleryView==="details"} onClick={()=>setGalleryView("details")}>Details & Kommentare</button></div>
@@ -3864,6 +3910,66 @@ body {
 .lightbox-select-button {
   width: 100%;
   margin-top: 12px;
+}
+
+/* Compact phone checkout: the desktop layout and server validation stay unchanged. */
+.setup-mobile-progress,.setup-mobile-navigation {display:none;}
+.setup-step-heading {margin:0;scroll-margin-top:12px;}
+.setup-mail-notice {border:1px solid var(--border);border-radius:14px;padding:12px;background:var(--warm);font-size:13px!important;}
+.snapkey-quantity-controls {display:flex;align-items:center;gap:8px;margin-top:16px;}
+.snapkey-minimum-note,.snapkey-subtotal {display:block;margin-top:8px;line-height:1.45;}
+.empty-gallery {display:grid;gap:10px;justify-items:center;text-align:center;padding:24px;}
+.empty-gallery p {margin:0;max-width:440px;}
+@media (max-width:679px) {
+  .event-page.setup-in-progress {padding-bottom:calc(168px + env(safe-area-inset-bottom, 0px));}
+  .setup-in-progress .album-hero {display:block;padding:12px 14px;}
+  .setup-in-progress .album-hero-visual,.setup-in-progress .album-hero h1,.setup-in-progress .hero-description,.setup-in-progress .hero-meta {display:none;}
+  .setup-in-progress .brand-row {margin-bottom:8px;}
+  .setup-in-progress .hero-event-name {font-size:18px;margin-top:8px;}
+  .setup-in-progress .admin-actions {margin-top:8px;}
+  .setup-card {padding:10px;scroll-margin-top:8px;}
+  .setup-hero {padding:16px;border-radius:20px;}
+  .setup-hero h2 {font-size:28px;line-height:1.12;}
+  .setup-hero p {font-size:14px;line-height:1.5;margin-top:10px;}
+  .setup-desktop-progress {display:none;}
+  .setup-mobile-progress {list-style:none;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin:16px 0 0;}
+  .setup-mobile-progress li {display:grid;justify-items:center;gap:4px;font-size:12px;color:var(--text-secondary);text-align:center;}
+  .setup-mobile-progress li span {display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--warm);font-weight:800;}
+  .setup-mobile-progress li.current {color:var(--accent);font-weight:800;}
+  .setup-mobile-progress li.current span {background:var(--accent);color:white;}
+  .setup-mobile-progress li.done span {color:var(--accent);background:var(--gold-soft);}
+  .setup-layout,.setup-main {gap:12px;margin-top:10px;min-width:0;}
+  .setup-main {margin:0;}
+  .setup-section,.summary-card {padding:14px;border-radius:18px;min-width:0;}
+  .setup-card[data-active-step="1"] [data-setup-step]:not([data-setup-step="1"]),
+  .setup-card[data-active-step="2"] [data-setup-step]:not([data-setup-step="2"]),
+  .setup-card[data-active-step="3"] [data-setup-step]:not([data-setup-step="3"]),
+  .setup-card:not([data-active-step="3"]) [data-setup-summary] {display:none;}
+  .setup-card [data-setup-summary] {position:static;scroll-margin-top:12px;margin-top:0;}
+  .snapkey-grid {grid-template-columns:minmax(0,1fr);gap:10px;}
+  .snapkey-card {display:grid;grid-template-columns:82px minmax(0,1fr);border-radius:16px;}
+  .snapkey-card:hover,.snapkey-card.selected {transform:none;box-shadow:none;}
+  .snapkey-image {aspect-ratio:auto;height:82px;margin:10px 0 0 8px;border-radius:12px;}
+  .snapkey-image span,.snapkey-body .chip-row {display:none;}
+  .snapkey-body {padding:10px;min-width:0;}
+  .snapkey-title-row {gap:5px;align-items:center;flex-wrap:wrap;}
+  .snapkey-title-row h3 {font-size:16px;}
+  .snapkey-title-row strong {font-size:12px;padding:4px 7px;white-space:nowrap;}
+  .snapkey-body p {font-size:12px;line-height:1.4;margin-top:5px;}
+  .snapkey-quantity-controls {gap:6px;margin-top:10px;}
+  .snapkey-quantity-controls .input {padding:6px!important;min-height:44px;}
+  .snapkey-quantity-controls .secondary-button {width:auto;min-width:44px;min-height:44px;padding:0!important;}
+  .snapkey-minimum-note,.snapkey-subtotal {font-size:11px;margin-top:6px;}
+  .setup-card .form-grid {gap:9px;}
+  .setup-card .input,.setup-card select {min-height:48px;font-size:16px;padding:10px 12px;}
+  .setup-card .textarea {min-height:90px;padding:10px 12px;font-size:16px;}
+  .setup-mobile-navigation {position:fixed;left:0;right:0;bottom:0;z-index:90;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:10px 12px calc(10px + env(safe-area-inset-bottom, 0px));background:white;border-top:1px solid var(--border);box-shadow:0 -8px 26px #1a161219;}
+  .setup-mobile-navigation button {width:auto;min-height:44px;font-size:12px;padding:0 12px;white-space:nowrap;}
+  .setup-mobile-total {display:grid;gap:2px;min-width:0;flex:1;}
+  .setup-mobile-total small {font-size:10px;color:var(--text-secondary);}
+  .setup-mobile-total strong {font-size:18px;color:var(--accent);}
+  .setup-nav-hint {flex:0 0 100%;font-size:12px;color:#9d2929;margin:0;}
+  .empty-gallery .primary-button,.empty-gallery .secondary-button {width:100%;}
 }
 
 /* Photo-print selection: clear affordance while browsing, no order until review. */

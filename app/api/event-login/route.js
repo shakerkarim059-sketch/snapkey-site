@@ -1,7 +1,7 @@
-import {retentionEnabled,albumRetention,albumSessionSeconds} from "../../../lib/album-retention.mjs";
+import {retentionEnabled} from "../../../lib/album-retention.mjs";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import {signToken} from "../../../lib/access-control.mjs";
+import {setEventSession} from "../../../lib/event-session.mjs";
 import {albumRole,normalizeCode} from "../../../lib/album-codes.mjs";
 import {consumeRateLimit} from "../../../lib/rate-limit.mjs";
 
@@ -35,29 +35,11 @@ export async function POST(request) {
 
     const role=error||!event?null:albumRole(password,event);
     if(!role)return NextResponse.json({error:"Zugangsdaten stimmen nicht."},{status:401,headers:{"Cache-Control":"no-store"}});
-    const now=Date.now();
-    const sessionSeconds=albumSessionSeconds(albumRetention(event,now),role,now);
-    if(!sessionSeconds) return NextResponse.json({error:"Dieses Album ist noch nicht freigeschaltet oder abgelaufen."},{status:403,headers:{"Cache-Control":"no-store"}});
-    const token = signToken({
-      eventId: event.id,
-      slug: event.slug,
-      role,
-      exp: now + 1000 * sessionSeconds,
-    });
-
-    const response = NextResponse.json({
-      success: true,
-      role,
-    });
-
-    response.cookies.set("event_session", token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: "lax",
-      path: "/",
-      maxAge: sessionSeconds,
-    });
-
+    const response = NextResponse.json({ success: true, role });
+    if (!setEventSession(response, event, role)) return NextResponse.json(
+      {error:"Dieses Album ist noch nicht freigeschaltet oder abgelaufen."},
+      {status:403,headers:{"Cache-Control":"no-store"}}
+    );
     return response;
   } catch (error) {
     console.error("Event login failed");
