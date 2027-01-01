@@ -517,10 +517,13 @@ export default function CreateEventPage() {
                     <option value="Hochzeit">Hochzeit</option>
                     <option value="Geburtstag">Geburtstag</option>
                     <option value="Familienfeier">Familienfeier</option>
+                    <option value="Familienalbum">Familienalbum</option>
                     <option value="Taufe">Taufe</option>
+                    <option value="Baby / Taufe">Baby / Taufe</option>
                     <option value="Jubiläum">Jubiläum</option>
                     <option value="Urlaub">Urlaub</option>
                     <option value="Firmenevent">Firmenevent</option>
+                    <option value="Rückblick">Rückblick</option>
                     <option value="Sonstiges">Sonstiges</option>
                   </select>
                 </div>

@@ -76,10 +76,11 @@ const features = [
   { icon: "📱", text: "Ohne App" },
   { icon: "🔗", text: "Einfach teilen" },
   { icon: "👨‍👩‍👧‍👦", text: "Für jede Gruppe" },
+  ...(process.env.NEXT_PUBLIC_SNAPKEY_VIDEO_GUESTBOOK_ENABLED==="true"?[{icon:"🎥",text:"Privates Video-Gästebuch"}]:[]),
 ];
 
 const useCases = [
-  { name: "Hochzeit", detail: "Legt Snapkeys auf die Tische: Gäste können ihre eigenen Aufnahmen gemeinsam sammeln." },
+  { name: "Hochzeit", detail: process.env.NEXT_PUBLIC_SNAPKEY_VIDEO_GUESTBOOK_ENABLED==="true"?"Legt Snapkeys auf die Tische: Gäste sammeln Fotos und können euch private Wünsche und Ehe-Ratschläge per Video hinterlassen.":"Legt Snapkeys auf die Tische: Gäste können ihre eigenen Aufnahmen gemeinsam sammeln." },
   { name: "Geburtstag", detail: "Ein gemeinsames Album für spontane Erinnerungen von Familie und Freunden." },
   { name: "Urlaub", detail: "Teilt eure Urlaubsaufnahmen an einem Ort statt in mehreren Chats." },
   { name: "Taufe", detail: "Sammelt die Fotos der Familie in einem zugangsgeschützten Album." },
@@ -118,7 +119,7 @@ const faqs = [
     answer:
       "Ja. Als Album-Admin kannst du die Originaldateien als ZIP herunterladen. Große Alben werden in mehrere handliche ZIP-Teile aufgeteilt, damit auch der Download am Handy möglich ist.",
   },
-  ...(process.env.NEXT_PUBLIC_SNAPKEY_VIDEO_GUESTBOOK_ENABLED==="true"?[{question:"Können unsere Gäste private Videobotschaften hinterlassen?",answer:"Ja. Bei Hochzeiten ist ein privates Video-Gästebuch im Album enthalten. Gäste beantworten direkt eine Frage oder hinterlassen eine eigene Botschaft. Nur die Gastgeber können die gesendeten Videos ansehen und separat als ZIP sichern. Pro Video sind bis zu 60 Sekunden und 25 MB möglich; bis zu 100 Botschaften mit insgesamt rund 1 GB Videospeicher pro Album sind enthalten."}]:[]),
+  ...(process.env.NEXT_PUBLIC_SNAPKEY_VIDEO_GUESTBOOK_ENABLED==="true"?[{question:"Können unsere Gäste private Videobotschaften hinterlassen?",answer:"Ja. Ein privates Video-Gästebuch ist im Album enthalten. Die Fragen passen sich dem Anlass an, beispielsweise Hochzeit, Taufe, Geburtstag oder Familienfeier. Gäste können eine Frage beantworten oder eine eigene Botschaft hinterlassen. Nur die Gastgeber können die gesendeten Videos ansehen und separat als ZIP sichern. Pro Video sind bis zu 60 Sekunden und 25 MB möglich; bis zu 100 Botschaften mit insgesamt rund 1 GB Videospeicher pro Album sind enthalten."}]:[]),
   {
     question: "Was passiert, wenn das Album abläuft?",
     answer:
@@ -779,6 +780,27 @@ export default function HomePage() {
           border-radius: 8px;
           font-size: 12px;
         }
+
+
+        .guestbook-promo-panel {
+          display:grid; grid-template-columns: minmax(0,1.05fr) minmax(0,0.95fr);
+          gap: clamp(24px, 5vw, 64px); align-items:center;
+          padding: clamp(24px,5vw,56px); border:1px solid var(--border);
+          border-radius:28px; background:linear-gradient(135deg,var(--warm),var(--surface));
+        }
+        .guestbook-promo-copy { min-width:0; }
+        .guestbook-promo-copy .section-title, .guestbook-promo-copy .section-description { text-align:left; margin-left:0; margin-right:0; }
+        .guestbook-promo-benefits { padding:0; margin:24px 0; list-style:none; display:grid; gap:12px; }
+        .guestbook-promo-benefits li { display:flex; gap:10px; align-items:flex-start; font-size:15px; font-weight:600; color:var(--text); }
+        .guestbook-promo-benefits li::before { content:"✓"; color:var(--gold); font-weight:800; }
+        .guestbook-promo-included { margin:0; font-size:13px; font-weight:600; color:var(--text-secondary); }
+        .guestbook-promo-examples { display:grid; gap:12px; min-width:0; }
+        .guestbook-example { display:flex; gap:14px; align-items:center; background:var(--surface); padding:16px; border:1px solid var(--border); border-radius:18px; }
+        .guestbook-example > span { width:42px; height:42px; display:grid; place-items:center; flex:0 0 42px; background:var(--warm); border-radius:14px; font-size:20px; }
+        .guestbook-example div { min-width:0; display:grid; gap:4px; }
+        .guestbook-example small { color:var(--text-secondary); font-size:12px; font-weight:700; letter-spacing:.03em; }
+        .guestbook-example strong { color:var(--text); font-size:15px; line-height:1.45; overflow-wrap:anywhere; }
+        @media(max-width:760px){.guestbook-promo-panel{grid-template-columns:minmax(0,1fr);}.guestbook-example{padding:14px;}}
 
         .products-grid {
           display: grid;
@@ -1544,6 +1566,33 @@ Snapkey sammelt die Fotos und Videos aller Beteiligten automatisch in einem geme
           </div>
         </div>
       </section>
+
+
+      {process.env.NEXT_PUBLIC_SNAPKEY_VIDEO_GUESTBOOK_ENABLED==="true"&&(
+        <section className="section video-guestbook-promo" id="video-gaestebuch" aria-labelledby="guestbook-promo-title">
+          <div className="container">
+            <div className="guestbook-promo-panel">
+              <div className="guestbook-promo-copy">
+                <div className="section-eyebrow">Neu · Privates Video-Gästebuch</div>
+                <h2 className="section-title" id="guestbook-promo-title">Eure Gäste. Ihre Wünsche. Eure Erinnerungen.</h2>
+                <p className="section-description">Fotos zeigen, wie es war. Stimmen erzählen, was es bedeutet hat. Eure Gäste nehmen persönliche Videobotschaften auf oder wählen ein Video aus. Ganz ohne zusätzliche App.</p>
+                <ul className="guestbook-promo-benefits">
+                  <li>Passende Fragen zu eurem Anlass</li>
+                  <li>Nur für die Gastgeber sichtbar</li>
+                  <li>Originalvideos separat herunterladen und behalten</li>
+                </ul>
+                <p className="guestbook-promo-included">Im digitalen Album enthalten · bis zu 100 Botschaften, insgesamt rund 1 GB</p>
+              </div>
+              <div className="guestbook-promo-examples" aria-label="Beispielfragen für eure Gäste">
+                <div className="guestbook-example"><span aria-hidden="true">💍</span><div><small>Hochzeit</small><strong>„Welchen Rat gebt ihr uns für unsere Ehe?“</strong></div></div>
+                <div className="guestbook-example"><span aria-hidden="true">🕊️</span><div><small>Taufe</small><strong>„Was wünschst du dem Kind für sein Leben?“</strong></div></div>
+                <div className="guestbook-example"><span aria-hidden="true">👨‍👩‍👧‍👦</span><div><small>Familie</small><strong>„Welche gemeinsame Familienerinnerung bedeutet dir besonders viel?“</strong></div></div>
+                <div className="guestbook-example"><span aria-hidden="true">🎂</span><div><small>Geburtstag</small><strong>„Was wünschst du dem Geburtstagskind für das neue Lebensjahr?“</strong></div></div>
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
 
       <section className="section" id="products" ref={productsRef}>
         <div className="container">

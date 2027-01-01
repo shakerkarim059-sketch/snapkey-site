@@ -1282,7 +1282,7 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
 <button type="button" onClick={scrollToGallery} className="secondary-button">
   Galerie ansehen
 </button>
-{process.env.NEXT_PUBLIC_SNAPKEY_VIDEO_GUESTBOOK_ENABLED==="true"&&eventData.category==="Hochzeit"&&<a href="#video-gaestebuch" className="secondary-button">🎥 Videobotschaft hinterlassen</a>}
+{process.env.NEXT_PUBLIC_SNAPKEY_VIDEO_GUESTBOOK_ENABLED==="true"&&<a href="#video-gaestebuch" className="secondary-button">🎥 Videobotschaft hinterlassen</a>}
               </div>
             )}
 
@@ -1674,9 +1674,12 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
               <option value="Hochzeit">Hochzeit</option>
               <option value="Geburtstag">Geburtstag</option>
               <option value="Familienalbum">Familienalbum</option>
+              <option value="Familienfeier">Familienfeier</option>
               <option value="Urlaub">Urlaub</option>
               <option value="Baby / Taufe">Baby / Taufe</option>
+              <option value="Taufe">Taufe</option>
               <option value="Jubiläum">Jubiläum</option>
+              <option value="Firmenevent">Firmenevent</option>
               <option value="Rückblick">Rückblick</option>
               <option value="Sonstiges">Sonstiges</option>
             </select>
@@ -1706,7 +1709,7 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
           </form>
         )}
 
-        {eventData?.setup_completed&&eventData.category==="Hochzeit"&&<VideoGuestbook key={slug} slug={slug} isAdmin={isAdmin} canInteract={canInteract} canExport={["legacy","active","permanent","export-only"].includes(retention.state)}/>}
+        {eventData?.setup_completed&&<VideoGuestbook key={slug+":"+eventData.category} slug={slug} category={eventData.category} isAdmin={isAdmin} canInteract={canInteract} canExport={["legacy","active","permanent","export-only"].includes(retention.state)}/>}
         {eventData?.setup_completed && canInteract && (
           <>
 {filteredPhotos.length > 0 && (
