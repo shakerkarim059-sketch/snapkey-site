@@ -1423,8 +1423,8 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
                             <input type="number" min="0" max="10000" step="1" inputMode="numeric" aria-label={`${item.name} Stückzahl`} className="input" value={quantities[key]} onChange={e=>changeQuantity(key,e.target.value)} onBlur={()=>{if(quantities[key]==="")changeQuantity(key,0)}} style={{minWidth:0,flex:1,textAlign:"center"}}/>
                             <button type="button" aria-label={`${item.name}: ein Stück mehr`} disabled={Number(quantities[key])>=10000} onClick={()=>changeQuantity(key,Number(quantities[key])===0?MOQ.minimums[key]:Number(quantities[key])+1)} className="secondary-button" style={{padding:"9px 14px"}}>+</button>
                           </div>
-                          <small style={{display:"block",marginTop:8}}>{MOQ.confirmed[key]?`Mindestmenge: ${MOQ.minimums[key]} Stück`:key==="standard"?`Vorläufige Mindestmenge: ${MOQ.minimums[key]} Karten`:"Mindestmenge wird vor Verkaufsstart bestätigt"}</small>
-                          {Number(quantities[key])>0&&Number(quantities[key])<MOQ.minimums[key]&&<p role="alert" style={{color:"#9d2929"}}>Mindestens {MOQ.minimums[key]} Stück oder 0 wählen.</p>}
+                          <small style={{display:"block",marginTop:8}}>{key==="standard"?`${MOQ.confirmed[key]?"":"Vorläufige "}Mindestbestellmenge: ${MOQ.minimums[key]} Karten. Deine Karten werden individuell für dein Event produziert, daher gibt es eine Mindestauflage.`:MOQ.confirmed[key]?`Mindestbestellmenge: ${MOQ.minimums[key]} Stück. Diese Menge ist für die individuelle Fertigung je Event erforderlich.`:"Mindestmenge wird vor Verkaufsstart bestätigt"}</small>
+                          {Number(quantities[key])>0&&Number(quantities[key])<MOQ.minimums[key]&&<p role="alert" style={{color:"#9d2929"}}>{key==="standard"?`Für die individuelle Kartenfertigung benötigen wir mindestens ${MOQ.minimums[key]} Karten. Wähle ${MOQ.minimums[key]} oder mehr oder verzichte auf Karten (0).`:`Für die Fertigung bitte mindestens ${MOQ.minimums[key]} Stück wählen oder diese Variante weglassen (0).`}</p>}
                           <small style={{display:"block",marginTop:8}}>Zwischensumme: {euro(SNAPKEY_TYPES[key].price*Number(quantities[key]))}</small>
                         </div>
                       </article>
@@ -1609,7 +1609,7 @@ Hier können alle Gäste Fotos und Videos hochladen und ansehen.`;
                   <strong>{setupPrice ? euro(setupPrice.total) : "Ungültige Menge"}</strong>
                 </div>
 
-                {minimumViolations.length>0&&<p role="alert" style={{color:"#9d2929"}}>Bitte beachte die Mindestmenge je ausgewählter Variante.</p>}
+                {minimumViolations.length>0&&<p role="alert" style={{color:"#9d2929"}}>Die gewählte Menge liegt unter der Mindestauflage für die individuelle Fertigung. Erhöhe die Stückzahl oder setze die Variante auf 0.</p>}
                 <div className="trust-box">
                   <div>✓ Snapkeys führen direkt zum privaten Album</div>
                   <div>✓ Gäste brauchen keine App</div>

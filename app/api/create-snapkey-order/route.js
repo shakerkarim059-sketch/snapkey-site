@@ -126,7 +126,7 @@ export async function POST(request) {
     const minima=snapkeyMinimums();
     if(process.env.SNAPKEY_PAYMENT_MODE==="live"&&!minima.configured)return NextResponse.json({error:"Mindestmengen werden vor Verkaufsstart festgelegt."},{status:503});
     const violations=cartMinimumViolations(quote,minima.minimums);
-    if(violations.length)return NextResponse.json({error:violations.map(v=>`${KEY_TYPES[v.keyType].name}: mindestens ${v.minimum} Stück`).join("; ")},{status:400});
+    if(violations.length)return NextResponse.json({error:violations.map(v=>`${KEY_TYPES[v.keyType].name}: mindestens ${v.minimum} Stück für die individuelle Fertigung oder 0 Stück wählen`).join("; ")},{status:400});
     if(process.env.SNAPKEY_PAYMENT_MODE==="live"&&country?.trim().toLowerCase()!=="deutschland")return NextResponse.json({error:"Lieferung derzeit nur innerhalb Deutschlands."},{status:400});
     const {items,primary,quantity:parsedQuantity,total:totalPrice,shipping}=quote;
     if(designVariant!=null&&(typeof designVariant!=="string"||designVariant.length>4000))return NextResponse.json({error:"Ungültiges Design."},{status:400});
