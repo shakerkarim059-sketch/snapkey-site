@@ -1,0 +1,47 @@
+name: Import verified Snapkey customer UX
+on:
+  push:
+    branches: [snapkey-mixed-cart]
+    paths: [snapkey-customer-ux-release.zip, .github/workflows/import-customer-ux.yml]
+permissions:
+  contents: write
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify and apply exact files
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "cebec9dc3350488888768801139bd030034afda1e568646987068341855e9fbd  snapkey-customer-ux-release.zip" | sha256sum -c -
+          python3 - <<'PY'
+          from zipfile import ZipFile
+          from pathlib import Path
+          expected = {
+            'app/api/create-event/route.js',
+            'app/api/event-login/route.js',
+            'app/components/CardTemplatePicker.js',
+            'app/components/CardTemplatePicker.module.css',
+            'app/event/[slug]/page.js',
+            'app/event/page.js',
+            'scripts/test-photo-order-ux-api.mjs',
+            'lib/event-session.mjs',
+            'lib/event-session.test.mjs',
+            'scripts/test-create-event-session-api.mjs'
+          }
+          with ZipFile('snapkey-customer-ux-release.zip') as archive:
+              names = archive.namelist()
+              assert set(names) == expected and len(names) == len(expected)
+              for name in names:
+                  target = Path(name)
+                  target.parent.mkdir(parents=True, exist_ok=True)
+                  target.write_bytes(archive.read(name))
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add app/api/create-event/route.js app/api/event-login/route.js app/components/CardTemplatePicker.js app/components/CardTemplatePicker.module.css 'app/event/[slug]/page.js' app/event/page.js scripts/test-photo-order-ux-api.mjs lib/event-session.mjs lib/event-session.test.mjs scripts/test-create-event-session-api.mjs
+          git rm snapkey-customer-ux-release.zip
+          git diff --cached --check
+          git commit -m "Improve event onboarding, mobile checkout and empty albums"
+          git push origin HEAD:snapkey-mixed-cart
